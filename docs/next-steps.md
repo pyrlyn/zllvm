@@ -9,6 +9,25 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-27 — Integration strategy decided, candidate workflow in place
+
+- Decision and trade-offs: [[integration-strategy]]. ZLLVM is a patch series on the pinned LLVM.
+- `toolchain/candidate.sh` builds pin + `patches/<tag>/series` next to the baseline. With an empty series the
+  candidate `clang-23`, `llc`, `lld` and `opt` are bit-identical to the baseline, so the two builds differ only by
+  the patches.
+- `tools/objdiff.py` is the gate for speed-only changes: identical objects for the corpus and chosen LLVM files.
+- Queue item 1 below is done. Next is item 2, the `Localizer` scan, on its own branch.
+- New open input: this repository has no licence file. Patches to LLVM are under LLVM's licence; the tools and
+  corpus need the owner's choice.
+
+```sh
+toolchain/candidate.sh
+BASE=~/.cache/zllvm/build/llvmorg-23.1.8-release/bin
+CAND=~/.cache/zllvm/build/llvmorg-23.1.8-candidate/bin
+tools/objdiff.py --tc base=$BASE --tc cand=$CAND --llvm 'llvm/lib/Support/A*.cpp'   # 84/84 identical
+tools/smoke.py --cc base=$BASE --cc cand=$CAND                                      # 21/21 pass
+```
+
 ## 2026-12-26 — M0 baseline complete
 
 ### State

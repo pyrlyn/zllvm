@@ -1,10 +1,11 @@
 #!/bin/sh
 # Configure and build the pinned LLVM baseline (Release, AArch64 only, static, no assertions).
+# toolchain/candidate.sh reuses it with ZLLVM_LLVM_SRC and ZLLVM_LLVM_BUILD set, so both builds share one configuration.
 # Hermetic: no zlib/zstd/libxml2/libedit/z3 so the result does not depend on Homebrew state.
 # ZLLVM_JOBS / ZLLVM_NICE bound the load; check contention before running.
 set -eu
 . "$(dirname "$0")/env.sh"
-"$(dirname "$0")/fetch-llvm.sh"
+[ -n "${ZLLVM_CANDIDATE:-}" ] || "$(dirname "$0")/fetch-llvm.sh"
 free_gb=$(df -g "$ZLLVM_CACHE" | awk 'NR==2 {print $4}')
 [ "$free_gb" -ge "${ZLLVM_MIN_FREE_GB:-12}" ] || { echo "error: only ${free_gb} GiB free; need ${ZLLVM_MIN_FREE_GB:-12}" >&2; exit 1; }
 cmake -G Ninja -S "$ZLLVM_LLVM_SRC/llvm" -B "$ZLLVM_LLVM_BUILD" \
