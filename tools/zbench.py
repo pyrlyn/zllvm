@@ -94,6 +94,19 @@ class Case:
         return total
 
 
+LLC_FLAGS = ["-disable-verify", "-filetype=obj"]  # a release clang does not run the IR verifier either
+PHASES = {"phase-syntax": ["-fsyntax-only"],                                                  # parse and semantic analysis
+          "phase-irgen": ["-Xclang", "-emit-llvm-only", "-Xclang", "-disable-llvm-passes"],     # + IR generation
+          "phase-iropt": ["-Xclang", "-emit-llvm-only"]}                                        # + IR passes; no code generation
+
+
+def add_phases(cases, tc, name, compiles):
+    """Truncated pipelines of the same compile commands; differences between them isolate one phase each."""
+    for phase, extra in PHASES.items():
+        case = cases.setdefault(f"{phase}/{name}", Case(f"{phase}/{name}"))
+        case.add(tc, [list(cmd) + extra for cmd in compiles])
+
+
 def linker_argv(tc, prog, objs, exe, lld=False):
     """The linker command the driver would run, so link samples measure the linker process itself."""
     proc = subprocess.run(corpus.link_cmd(tc, prog, objs, exe, lld) + ["-###"], check=True, capture_output=True, text=True, cwd=corpus.CORPUS)
@@ -121,18 +134,18 @@ def startup_cases(tcs, work):
         obj = work / tc.name / "empty.o"
         obj.parent.mkdir(parents=True, exist_ok=True)
         cases["clang--version"].add(tc, [[tc.clang, "--version"]])
-        cases["clang-cc1--version"].add(tc, [[tc.clang, "-cc1", "--version"]])
+        cases["clang-cc1--version"].add(tc, [[tc.clang, "-cc1", "-version"]])
         cases["clang-empty-O0"].add(tc, [[tc.clang, "-O0", "-c", empty_c, "-o", obj]], [obj])
         if tc.tool("llc"):
             cases["llc--version"].add(tc, [[tc.tool("llc"), "--version"]])
-            cases["llc-empty-O0"].add(tc, [[tc.tool("llc"), "-O0", "-filetype=obj", empty_bc, "-o", obj]], [obj])
+            cases["llc-empty-O0"].add(tc, [[tc.tool("llc"), "-O0", *LLC_FLAGS, empty_bc, "-o", obj]], [obj])
         if tc.tool("ld64.lld"):
             cases["lld--version"].add(tc, [[tc.tool("ld64.lld"), "--version"]])
     return list(cases.values())
 
 
-def program_cases(tcs, progs, work, sizes, run_kernels):
-    cases = []
+def program_cases(tcs, progs, work, sizes, run_kernels, phases):
+    cases, phase_cases = [], {}
     for prog in progs:
         for config, flags in corpus.CONFIGS.items():
             group = {k: Case(f"{k}/{prog['name']}/{config}") for k in ("compile", "backend", "link-ld", "link-lld")}
@@ -149,13 +162,15 @@ def program_cases(tcs, progs, work, sizes, run_kernels):
                 sh(corpus.link_cmd(tc, prog, objs, exe), cwd=corpus.CORPUS)
                 sizes.setdefault(f"{prog['name']}/{config}", {})[tc.name] = sum(map(text_size, objs))
                 group["compile"].add(tc, compiles, tmp_objs)
+                if phases:
+                    add_phases(phase_cases, tc, f"{prog['name']}/{config}", compiles)
                 if tc.tool("llc"):
                     bcs = [work / tcs[0].name / prog["name"] / config / f"{i}.bc" for i in n]
                     if tc is tcs[0]:
                         for src, bc in zip(prog["src"], bcs):
                             sh(corpus.compile_cmd(tc, prog, src, flags, bc, emit_llvm=True), cwd=corpus.CORPUS)
                     level = "-O0" if config == "O0g" else "-O2"
-                    group["backend"].add(tc, [[tc.tool("llc"), level, "-filetype=obj", bc, "-o", obj] for bc, obj in zip(bcs, tmp_objs)], tmp_objs)
+                    group["backend"].add(tc, [[tc.tool("llc"), level, *LLC_FLAGS, bc, "-o", obj] for bc, obj in zip(bcs, tmp_objs)], tmp_objs)
                 link = linker_argv(tc, prog, objs, tmp_exe)
                 if prog["name"] in LINK_PROGRAMS:
                     group["link-ld"].add(tc, [link], [tmp_exe])
@@ -167,22 +182,24 @@ def program_cases(tcs, progs, work, sizes, run_kernels):
                 if run:
                     run.add(tc, [[exe, prog["bench"]]])
             cases += [c for c in (*group.values(), e2e, run) if c and c.cmds]
-    return cases
+    return cases + list(phase_cases.values())
 
 
-def tu_cases(tcs, work):
+def tu_cases(tcs, work, phases):
     """Large C++ files from the pinned LLVM tree, with the flags LLVM's own build uses."""
     database = json.loads((corpus.baseline_build() / "compile_commands.json").read_text())
-    cases = []
+    cases, phase_cases = [], {}
     for rel in LLVM_TUS:
         entry = next(e for e in database if e["file"].endswith("/" + rel))
         argv, base, skip = shlex.split(entry["command"])[1:], [], 0
-        for arg in argv:   # drop output, dependency-file, input and optimization arguments
+        for i, arg in enumerate(argv):   # drop output, dependency-file, input, optimization and precompiled-header arguments
             if skip:
                 skip -= 1
             elif arg in ("-o", "-MT", "-MF"):
                 skip = 1
-            elif arg not in ("-c", "-MD", entry["file"]) and not arg.startswith(("-O", "-g")):
+            elif arg == "-Xclang" and argv[i + 1] in ("-include-pch", "-include"):
+                skip = 3   # "-Xclang -include[-pch] -Xclang <file>": LLVM's build uses a host-compiler PCH; samples must not
+            elif arg not in ("-c", "-MD", "-Winvalid-pch", entry["file"]) and not arg.startswith(("-O", "-g")):
                 base.append(arg)
         maps = [f"-ffile-prefix-map={corpus.llvm_src()}=llvm-project", f"-ffile-prefix-map={corpus.baseline_build()}=llvm-build"]
         name = pathlib.Path(rel).stem
@@ -194,10 +211,12 @@ def tu_cases(tcs, work):
                 obj = work / tc.name / f"{name}.{config}.o"
                 obj.parent.mkdir(parents=True, exist_ok=True)
                 compile_case.add(tc, [[tc.clang + "++", *base, *flags, *maps, "-c", entry["file"], "-o", obj]], [obj])
+                if phases:
+                    add_phases(phase_cases, tc, f"{name}/{config}", compile_case.cmds[tc.name])
                 if tc.tool("llc"):
-                    backend_case.add(tc, [[tc.tool("llc"), "-O0" if config == "O0g" else "-O2", "-filetype=obj", bc, "-o", obj]], [obj])
+                    backend_case.add(tc, [[tc.tool("llc"), "-O0" if config == "O0g" else "-O2", *LLC_FLAGS, bc, "-o", obj]], [obj])
             cases += [c for c in (compile_case, backend_case) if c.cmds]
-    return cases
+    return cases + list(phase_cases.values())
 
 
 def environment(tcs, args):
@@ -211,7 +230,7 @@ def environment(tcs, args):
         "repo": {"commit": sh(["git", "-C", str(corpus.ROOT), "rev-parse", "HEAD"]),
                  "dirty": bool(sh(["git", "-C", str(corpus.ROOT), "status", "--porcelain"]))},
         "llvm_pin": corpus.pin(),
-        "toolchains": {tc.name: {"bin": str(tc.bin), "version": tc.version(),
+        "toolchains": {tc.name: {"bin": str(tc.bin).replace(str(pathlib.Path.home()), "~"), "version": tc.version(),
                                  "sha256": {t: corpus.sha256(tc.tool(t)) for t in ("clang", "llc", "ld64.lld") if tc.tool(t)}} for tc in tcs},
         "protocol": {"rounds": args.rounds, "warmup_rounds": 1, "suites": args.suite, "condition": "process-cold, page-cache-warm"},
         "load_start": load,
@@ -228,9 +247,9 @@ def run(args):
         cases += startup_cases(tcs, work)
     if "micro" in suites or "kernels" in suites:
         progs = corpus.programs(kind=None if "micro" in suites else "kernel", only=args.only)
-        cases += program_cases(tcs, progs, work, sizes, "kernels" in suites)
+        cases += program_cases(tcs, progs, work, sizes, "kernels" in suites, "phases" in suites)
     if "tu" in suites:
-        cases += tu_cases(tcs, work)
+        cases += tu_cases(tcs, work, "phases" in suites)
     samples = {case.name: {tc: [] for tc in case.cmds} for case in cases}
     loads = []
     for rnd in range(args.rounds + 1):
@@ -248,7 +267,10 @@ def run(args):
     columns = {name: {tc: {m: [round(s[m], 4) for s in rows] for m in (*METRICS, "cycles")} for tc, rows in per.items()} for name, per in samples.items()}
     (out / "raw.json").write_text(json.dumps({"meta": meta, "text_bytes": sizes, "samples": columns}, indent=1))
     (out / "report.md").write_text(render(json.loads((out / "raw.json").read_text())))
-    shutil.rmtree(work)
+    if args.keep_work:
+        print(f"work directory kept (bitcode inputs, objects, executables): {work}")
+    else:
+        shutil.rmtree(work)
     print(out / "report.md")
 
 
@@ -317,6 +339,20 @@ def render(data):
                         cells.append(f"{d[0]:+.2f}% [{d[1]:+.2f}, {d[2]:+.2f}] {d[3]}" if d else "n/a")
                     lines.append(f"| {case.split('/', 1)[1]} | " + " | ".join(cells) + " |")
                 lines.append("")
+    for tc in names:
+        rows = []
+        for case in groups.get("compile", []) + groups.get("tu-compile", []):
+            key = case.split("/", 1)[1]
+            steps = [data["samples"].get(f"{phase}/{key}", {}).get(tc) for phase in PHASES] + [data["samples"][case].get(tc)]
+            if all(steps):
+                syntax, irgen, iropt, full = (statistics.median(s["instr"]) for s in steps)
+                parts = (syntax, irgen - syntax, iropt - irgen, full - iropt)
+                rows.append(f"| {key} | {full:.0f} | " + " | ".join(f"{part:.0f} ({part / full * 100:.0f}%)" for part in parts) + " |")
+        if rows:
+            lines += [f"## Phase breakdown, toolchain `{tc}`", "",
+                      "Instructions retired (millions, p50) by differences between truncated pipelines of the same command.",
+                      "Process startup is part of the first column; compare it with `startup/clang-empty-O0`.", "",
+                      "| case | total | startup + parse + sema | IR generation | IR passes | code generation + object |", "|---|--:|--:|--:|--:|--:|", *rows, ""]
     if data["text_bytes"]:
         lines += ["## Code size", "", "Bytes of `__text` summed over the program's object files.", "", "| program/config | " + " | ".join(names) + " |", "|---|" + "--:|" * len(names)]
         lines += [f"| {key} | " + " | ".join(str(per.get(n, "n/a")) for n in names) + " |" for key, per in data["text_bytes"].items()]
@@ -329,10 +365,11 @@ def main():
     sub = ap.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run")
     r.add_argument("--tc", action="append", required=True, metavar="NAME=BINDIR", help="toolchain; the first is the baseline, a second is the candidate")
-    r.add_argument("--suite", default="startup,micro,kernels", help="comma list of: startup, micro, kernels, tu")
+    r.add_argument("--suite", default="startup,micro,kernels", help="comma list of: startup, micro, kernels, tu; add phases for per-phase cases")
     r.add_argument("--rounds", type=int, default=10)
     r.add_argument("--only", action="append", help="corpus program name; repeatable")
     r.add_argument("--label", default="baseline")
+    r.add_argument("--keep-work", action="store_true", help="keep the work directory, e.g. to profile llc on the bitcode inputs")
     p = sub.add_parser("report")
     p.add_argument("raw", type=pathlib.Path)
     args = ap.parse_args()

@@ -10,12 +10,13 @@ See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the exe
 
 ## M0 — Baseline and scope
 
-- [ ] Select and pin an upstream LLVM revision, exact compiler/toolchain, host hardware and OS. Start with native arm64 Apple Silicon; validate other targets later.
-- [ ] Define the compatibility boundary (LLVM IR input, supported features, object formats, ABI, debug information, linker integration). Do not silently fall back or claim unsupported coverage.
-- [ ] Establish measurements separately: compiler process cold startup, cold end-to-end compile, backend-only latency, link time, application first useful work, release runtime, code size and peak RSS. Explicitly distinguish cold and warm cache conditions.
-- [ ] Build a reproducible, versioned benchmark harness: microcases and representative real applications, pinned inputs, correctness oracles, repeated paired baseline/candidate runs, p50/p95 and noise estimates; archive raw data.
-- [ ] Capture upstream baselines at appropriate debug and release optimization levels. Profile individual backend phases and publish the top bottlenecks.
+- [x] Select and pin an upstream LLVM revision, exact compiler/toolchain, host hardware and OS. Start with native arm64 Apple Silicon; validate other targets later. → [[toolchain-pin]]
+- [x] Define the compatibility boundary (LLVM IR input, supported features, object formats, ABI, debug information, linker integration). Do not silently fall back or claim unsupported coverage. → [[compatibility-boundary]]
+- [x] Establish measurements separately: compiler process cold startup, cold end-to-end compile, backend-only latency, link time, application first useful work, release runtime, code size and peak RSS. Explicitly distinguish cold and warm cache conditions. → [[measurement-protocol]] (process-cold only; disk-cold is not measured)
+- [x] Build a reproducible, versioned benchmark harness: microcases and representative real applications, pinned inputs, correctness oracles, repeated paired baseline/candidate runs, p50/p95 and noise estimates; archive raw data. → `tools/zbench.py`, `tools/smoke.py`, `corpus/` (real code is limited to files from the pinned LLVM tree; external applications are an open input in [[next-steps]])
+- [x] Capture upstream baselines at appropriate debug and release optimization levels. Profile individual backend phases and publish the top bottlenecks. → [[M0-baseline-report]] (wall-clock figures are from a contended host)
 - **Exit:** reproducible correctness and performance baseline, plus a ranked bottleneck list. Do not start broad rewrites before this.
+- **Status:** exit criteria met on 2026-12-26; the work queue that follows from the evidence is in [[next-steps]].
 
 ## M1 — Minimal native backend slice
 
