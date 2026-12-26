@@ -1,0 +1,6 @@
+# Pinned upstream LLVM baseline. Sourced by sh scripts; keep KEY=VALUE only.
+# Inspected 2026-12-26 with: git ls-remote --tags https://github.com/llvm/llvm-project 'refs/tags/llvmorg-23*'
+# License: Apache-2.0 WITH LLVM-exception.
+LLVM_REPO=https://github.com/llvm/llvm-project
+LLVM_TAG=llvmorg-23.1.8
+LLVM_SHA=8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3

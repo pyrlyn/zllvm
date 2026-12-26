@@ -1,0 +1,93 @@
+"""Shared helpers for tools/smoke.py and tools/zbench.py: the LLVM pin, the
+corpus manifest, and the exact compile/link commands used for corpus programs."""
+import functools
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CORPUS = ROOT / "corpus"
+CONFIGS = {"O0g": ["-O0", "-g"], "O2": ["-O2"]}
+
+
+@functools.cache
+def pin():
+    lines = (ROOT / "toolchain/llvm.pin").read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
+def cache_dir():
+    return pathlib.Path(os.environ.get("ZLLVM_CACHE", pathlib.Path.home() / ".cache/zllvm"))
+
+
+def llvm_src():
+    return cache_dir() / "llvm-project"
+
+
+def baseline_build():
+    return pathlib.Path(os.environ.get("ZLLVM_LLVM_BUILD", cache_dir() / "build" / (pin()["LLVM_TAG"] + "-release")))
+
+
+@functools.cache
+def sdk():
+    return subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+class Toolchain:
+    """A directory with clang; llc, ld64.lld and llvm-dwarfdump are optional siblings."""
+
+    def __init__(self, spec):
+        self.name, _, where = spec.partition("=")
+        path = pathlib.Path(where).expanduser().resolve()
+        self.bin = path if path.is_dir() else path.parent
+        self.clang = str(self.bin / "clang")
+        if not os.access(self.clang, os.X_OK):
+            raise SystemExit(f"error: toolchain {self.name}: {self.clang} is not executable")
+
+    def tool(self, name):
+        path = self.bin / name
+        return str(path) if os.access(path, os.X_OK) else None
+
+    def version(self):
+        return subprocess.run([self.clang, "--version"], check=True, capture_output=True, text=True).stdout.splitlines()[0]
+
+
+def programs(kind=None, only=None):
+    manifest = json.loads((CORPUS / "manifest.json").read_text())
+    subst = lambda s: s.replace("${LLVM_SRC}", str(llvm_src())).replace("${LLVM_BUILD}", str(baseline_build()))
+    out = []
+    for prog in manifest["programs"]:
+        if (kind and prog["kind"] != kind) or (only and prog["name"] not in only):
+            continue
+        prog = dict(prog, src=[subst(s) for s in prog["src"]], flags=manifest["flags"] + [subst(f) for f in prog.get("flags", [])],
+                    std=manifest["std"], cxx=any(s.endswith(".cpp") for s in prog["src"]))
+        out.append(prog)
+    if only and len(out) != len(set(only)):
+        raise SystemExit(f"error: unknown program in {sorted(only)}")
+    return out
+
+
+def compile_cmd(tc, prog, src, config_flags, out, emit_llvm=False):
+    """Run with cwd=CORPUS. Prefix maps keep objects independent of checkout and cache locations."""
+    std = prog["std"]["cxx" if src.endswith(".cpp") else "c"]
+    maps = [f"-ffile-prefix-map={CORPUS}=corpus", f"-ffile-prefix-map={llvm_src()}=llvm-project", f"-ffile-prefix-map={baseline_build()}=llvm-build"]
+    return [tc.clang, std, *prog["flags"], *config_flags, "-isysroot", sdk(), *maps, "-c", src, "-o", str(out)] + (["-emit-llvm"] if emit_llvm else [])
+
+
+def link_cmd(tc, prog, objs, out, lld=False):
+    driver = tc.clang + ("++" if prog["cxx"] else "")
+    return [driver, *map(str, objs), "-isysroot", sdk(), "-o", str(out)] + (["-fuse-ld=lld"] if lld else [])
+
+
+def xfails():
+    return json.loads((CORPUS / "manifest.json").read_text()).get("xfail", {})
+
+
+def expect_path(prog, scale):
+    return CORPUS / "expect" / f"{prog['name']}.{scale}.txt"
