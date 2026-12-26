@@ -1,0 +1,59 @@
+---
+title: ZLLVM Roadmap
+status: active
+tags: [zllvm, compiler, roadmap, performance]
+---
+
+# ZLLVM Roadmap
+
+See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the execution loop. This is an evidence-driven roadmap, not a commitment to rewrite LLVM wholesale.
+
+## M0 — Baseline and scope
+
+- [ ] Select and pin an upstream LLVM revision, exact compiler/toolchain, host hardware and OS. Start with native arm64 Apple Silicon; validate other targets later.
+- [ ] Define the compatibility boundary (LLVM IR input, supported features, object formats, ABI, debug information, linker integration). Do not silently fall back or claim unsupported coverage.
+- [ ] Establish measurements separately: compiler process cold startup, cold end-to-end compile, backend-only latency, link time, application first useful work, release runtime, code size and peak RSS. Explicitly distinguish cold and warm cache conditions.
+- [ ] Build a reproducible, versioned benchmark harness: microcases and representative real applications, pinned inputs, correctness oracles, repeated paired baseline/candidate runs, p50/p95 and noise estimates; archive raw data.
+- [ ] Capture upstream baselines at appropriate debug and release optimization levels. Profile individual backend phases and publish the top bottlenecks.
+- **Exit:** reproducible correctness and performance baseline, plus a ranked bottleneck list. Do not start broad rewrites before this.
+
+## M1 — Minimal native backend slice
+
+- [ ] Choose integration strategy based on M0 evidence: upstream LLVM changes, compatible alternative paths, or a small independent backend; write down trade-offs.
+- [ ] Prove an end-to-end vertical slice: parse/lower representative LLVM IR, emit valid arm64 machine code and an object/executable, link and execute.
+- [ ] Validate calling conventions, stack alignment, relocations, symbols, integer and floating-point semantics, control flow, memory and error handling.
+- **Exit:** differential tests against the pinned baseline and a runnable native smoke suite.
+
+## M2 — Fast debug / cold-start path
+
+- [ ] Measure and reduce initialization, allocation, IR materialization and pass-manager overhead.
+- [ ] Evaluate a streamlined lowering and instruction-selection path and cheap register allocation; preserve ABI and practical debug information.
+- [ ] Reduce redundant traversals, object emission and linker handoff overhead, guided by profiles.
+- [ ] Evaluate safe function-level parallelism only when measurements justify its overhead.
+- [ ] Extend the debug differential suite: stepping, breakpoints, variable locations, unwinding, boundary cases.
+- **Exit:** measured improvement in cold compiler startup and/or backend latency, with full correctness and no unapproved regressions.
+
+## M3 — Optimizing release path
+
+- [ ] Profile generated code on representative hot workloads before changing optimizers.
+- [ ] Evaluate improvements in instruction selection, register allocation/spills, instruction scheduling, addressing modes, control flow and target-specific lowering.
+- [ ] Test profitable vectorization, inlining and interprocedural optimization only where measured.
+- [ ] Measure output speed, p95 latency, code size, peak memory, compile time and hardware counters where trustworthy.
+- **Exit:** reproducible application speed gains and preserved compatibility; trade-offs require explicit owner approval.
+
+## M4 — Incremental and scaling improvements
+
+- [ ] Compare cold, clean, warm and incremental rebuilds separately; preserve cold benchmarks without cache reuse.
+- [ ] Evaluate parallel compilation, deterministic artifact caching, invalidation and lazy work.
+- [ ] Stress large IR/modules, dependency graphs, symbol counts and allocations.
+- **Exit:** validated scaling, deterministic outputs and cache correctness; no unapproved regression.
+
+## M5 — Compatibility and wider deployment
+
+- [ ] Expand IR, ABI, exceptions, atomics, debug formats and object format coverage incrementally.
+- [ ] Add native target/OS benchmarks and CI only after local verification; no expensive CI or releases without explicit approval.
+- [ ] Document unsupported cases honestly; keep small, reviewable changes and benchmark evidence for every optimization.
+
+## Continuous acceptance
+
+No fixed percentage threshold: accept any reproducible positive gain beyond noise in a declared metric if correctness passes and no relevant benchmark regresses. If a regression is confirmed, preserve the candidate and baseline evidence, do not merge, and ask the project owner to decide. Reject noisy claims; continue independent safe investigations. Work is iterative until the owner stops it or there are no worthwhile evidence-backed improvements.
