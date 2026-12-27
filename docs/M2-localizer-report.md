@@ -22,7 +22,7 @@ are taken as [[measurement-protocol]] says.
   `compile/blake3/O0g` −43.3% (5912 M → 3357 M), compile, link and first run −37.0%. Wall time on a contended
   host: −56%, −46% and −29%.
 - **Generated code.** Byte-identical objects, debug information included: 365 of 365 at `-O0 -g` (the corpus and
-  323 files of LLVM and clang) and 394 of 394 over `-O0 -g` and `-O2`; the same with a stress build of the
+  338 files of LLVM and clang) and 394 of 394 over `-O0 -g` and `-O2`; the same with a stress build of the
   patch. LLVM's 4181 AArch64 code generation and debug information tests: none worse, with and without
   assertions.
 - **Everything else.** 311 cases in two paired runs with a control toolchain. Outside BLAKE3 at `-O0` one small
@@ -107,7 +107,7 @@ source with the series applied, built by `toolchain/candidate.sh` with the same 
 
 | check | result |
 |---|---|
-| Objects of the corpus at `-O0 -g` plus 323 files of LLVM and clang with LLVM's own flags (`tools/objdiff.py --config O0g`, 7 globs) | 365 of 365 byte-identical |
+| Objects of the corpus (27 sources) at `-O0 -g` plus 338 files of LLVM and clang with LLVM's own flags (`tools/objdiff.py --config O0g`, 7 globs) | 365 of 365 byte-identical |
 | Objects of the corpus and `llvm/lib/Support/*.cpp` at `-O0 -g` and `-O2` | 394 of 394 byte-identical |
 | The same 365 objects with a **stress build** of the patch (every block numbered at its first scan, a checkpoint every 3 instructions, numbering again after 12 steps) | 365 of 365 byte-identical |
 | Smoke corpus, baseline and candidate (`tools/smoke.py`) | 21 of 21 programs, both |
