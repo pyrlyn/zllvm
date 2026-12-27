@@ -108,6 +108,11 @@ def main():
         command = corpus.compiler_argv([str(pathlib.Path(executable).absolute()), *args.command[1:]])
     except ValueError as err:
         ap.error(str(err))
+    # The CLI is deliberately not a generic shell runner. After validating
+    # option meanings, reject unusual control or shell metacharacters in every
+    # token passed to samply, admitting ordinary Unicode filenames and spaces.
+    if not all(re.fullmatch(r"[\w./+=,: -]+", token) for token in command):
+        ap.error("unsupported characters in profiling command")
     with tempfile.TemporaryDirectory() as tmp:
         out = args.keep or pathlib.Path(tmp) / "profile.json"
         subprocess.run(["samply", "record", "--save-only", "-o", str(out), "--rate", str(args.rate), "--iteration-count", str(args.iterations),
