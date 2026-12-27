@@ -225,7 +225,8 @@ def environment(tcs, args):
         "llvm_pin": corpus.pin(),
         "toolchains": {tc.name: {"bin": str(tc.bin).replace(str(pathlib.Path.home()), "~"), "version": tc.version(),
                                  "sha256": {t: corpus.sha256(tc.tool(t)) for t in ("clang", "llc", "ld64.lld") if tc.tool(t)}} for tc in tcs},
-        "protocol": {"rounds": args.rounds, "warmup_rounds": 1, "suites": args.suite, "condition": "process-cold, page-cache-warm"},
+        "protocol": {"rounds": args.rounds, "warmup_rounds": 1, "suites": args.suite, "condition": "process-cold, page-cache-warm",
+                     "only": args.only, "case": args.case.pattern if args.case else None},
         "load_start": load,
     }
 
@@ -303,7 +304,9 @@ def render(data):
               f"- Repository commit: `{meta['repo']['commit']}`" + (" (with uncommitted changes)" if meta["repo"]["dirty"] else ""),
               f"- LLVM pin: {meta['llvm_pin']['LLVM_TAG']} `{meta['llvm_pin']['LLVM_SHA']}`"]
     lines += [f"- Toolchain `{n}`: {t['version']} at `{t['bin']}`; clang sha256 `{t['sha256']['clang'][:16]}`" for n, t in meta["toolchains"].items()]
-    lines += [f"- Protocol: {meta['protocol']['rounds']} measured rounds after 1 warm-up round; {meta['protocol']['condition']}; suites: {meta['protocol']['suites']}",
+    chosen = "".join(f"; {what}: `{value if isinstance(value, str) else ', '.join(value)}`"
+                     for what, value in (("programs", meta["protocol"].get("only")), ("cases matching", meta["protocol"].get("case"))) if value)
+    lines += [f"- Protocol: {meta['protocol']['rounds']} measured rounds after 1 warm-up round; {meta['protocol']['condition']}; suites: {meta['protocol']['suites']}{chosen}",
               f"- 1-minute load average: {meta['load_start'][0]:.1f} at start, {meta['load_end'][0]:.1f} at end, peak {peak_load:.1f}", ""]
     if contended:
         lines += [f"> **Contended run.** Load exceeded {cores / 4:.0f} on {cores} cores, so wall-clock and CPU-time figures are inflated and",

@@ -9,6 +9,45 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-27 — Localizer scan fixed (patch 0001), controls added to the protocol
+
+- Evidence: [[M2-localizer-report]]. Patch
+  `patches/llvmorg-23.1.8/0001-GlobalISel-Localizer-first-users-by-position.patch`, branch `m2-localizer-scan`
+  on top of `m1-integration-strategy`. Queue item 2 below is done.
+- Target metric (instructions): `backend/blake3/O0g` −61.4%, `compile/blake3/O0g` −43.3%. Objects are
+  byte-identical (365 at `-O0 -g`, 394 over both configurations), LLVM's AArch64 tests are no worse, and no
+  regression is confirmed in 311 cases.
+- A first version kept a number per instruction and cost about 2% of peak memory on the target workload. It was
+  replaced before any proposal; its runs are kept in `bench/results/*-m2-localizer-first-version*`.
+- New in [[measurement-protocol]], "Controls": the peak footprint of a binary depends on its file, not only on
+  its code, so a paired run now includes a control (`toolchain/control.sh`: the same code, signed again), and a
+  small fixed difference is decided by comparing several signatures of each code. `tools/zbench.py` takes any
+  number of toolchains and counts verdicts per toolchain; `--case REGEX` measures chosen cases.
+  `tools/litdiff.py` compares LLVM's own tests between two builds.
+- The candidate build holds patch 0001. `~/.cache/zllvm/candidate/llvm-project` also holds unstaged work for the
+  next patch (see below), saved as `~/.cache/zllvm/candidate/0002-wip-deferred-builtins.diff`;
+  `toolchain/candidate.sh` refuses to reset over it unless `ZLLVM_DISCARD=1` is set.
+- Next: queue item 3, first the target builtins. `Builtin::Context::initializeBuiltins` is 12% of an empty
+  compile, and most of it puts about 10 500 NEON, SVE and SME builtin names into the identifier table, which
+  most translation units never name. Plan: add the builtins of a target shard when an identifier with the
+  prefix of the shard (`__builtin_neon_`, ...) is first looked up, never with modules. Target metric:
+  instructions of `startup/clang-empty-O0` and of the small `compile/*/O0g` cases. Requirements: identical
+  objects, clang's own tests no worse (`tools/litdiff.py … clang/test`), precompiled headers in both directions
+  (made with and without a use of such a builtin).
+- New open inputs: the three below under "Open inputs", marked 2026-12-27.
+
+```sh
+toolchain/build-llvm.sh && toolchain/candidate.sh && toolchain/control.sh
+BASE=~/.cache/zllvm/build/llvmorg-23.1.8-release/bin
+CAND=~/.cache/zllvm/build/llvmorg-23.1.8-candidate/bin
+CONTROL=~/.cache/zllvm/build/llvmorg-23.1.8-control/bin
+tools/smoke.py --cc base=$BASE --cc cand=$CAND                                      # 21/21 pass, both
+tools/objdiff.py --tc base=$BASE --tc cand=$CAND --llvm 'llvm/lib/Support/*.cpp'    # 394/394 identical
+tools/litdiff.py --tc base=$BASE --tc cand=$CAND llvm/test/CodeGen/AArch64 llvm/test/DebugInfo/AArch64
+tools/zbench.py run --tc base=$BASE --tc cand=$CAND --tc control=$CONTROL --suite startup,micro,kernels,phases \
+    --rounds 10 --label m2-localizer
+```
+
 ## 2026-12-27 — Integration strategy decided, candidate workflow in place
 
 - Decision and trade-offs: [[integration-strategy]]. ZLLVM is a patch series on the pinned LLVM.
@@ -87,3 +126,14 @@ Each item is one bounded task with its own worktree and branch. The target metri
   directories from scanning is a host policy decision.
 - **Quiet measurement window.** Every run so far was on a host with a load average of 7 to 80. Instruction counts
   are reliable; clean wall-clock baselines need a time when other jobs are paused.
+- **Code scanning gate (2026-12-27).** The SonarCloud check fails on the pull requests ("Security Rating on New
+  Code"); it is not a required check. Two findings in `tools/profile.py` were fixed. Three remain and are how the
+  tools work: `tools/profile.py` runs the command it is asked to profile, `tools/zbench.py` runs the compile and
+  link commands of the corpus manifest, and `tools/zbench.py report` reads the result file named on its command
+  line. Accepting them in SonarCloud or restricting the tools is the owner's decision.
+- **Upstreaming (2026-12-27).** The Localizer patch would suit upstream LLVM as it is. Proposing it there is an
+  outward-facing step and has not been taken.
+- **Reading of M1 (2026-12-27).** [[ROADMAP]] M1 asks for a vertical slice and its validation. With the strategy
+  of [[integration-strategy]] the slice is the candidate toolchain itself, and the smoke corpus, `objdiff` and
+  `litdiff` are the differential tests, so the items are ticked there with that note. Say so if M1 was meant to
+  require more.

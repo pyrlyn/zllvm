@@ -6,13 +6,15 @@
 # The code of a control is the baseline's, byte for byte, so nothing that a paired run reports for a control
 # against the baseline is an effect of a change. A control shows what a candidate gets for being another file:
 # see "Controls" in docs/measurement-protocol.md. NAME (letters and digits) makes a further, different control.
+# With ZLLVM_LLVM_BUILD set to another build directory, the copy is of that build (a candidate under another
+# signature); give it a NAME that says so.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/env.sh"
 name=${1:-}
 case $name in *[!A-Za-z0-9]*) echo "usage: $0 [NAME]   (letters and digits)" >&2; exit 2 ;; esac
 control=$ZLLVM_CACHE/build/$LLVM_TAG-control$name
-[ -x "$ZLLVM_BIN/clang" ] || { echo "error: no baseline build at $ZLLVM_BIN; run toolchain/build-llvm.sh" >&2; exit 1; }
+[ -x "$ZLLVM_BIN/clang" ] || { echo "error: no build at $ZLLVM_BIN; run toolchain/build-llvm.sh" >&2; exit 1; }
 rm -rf "$control"
 mkdir -p "$control/lib"
 # Clones on APFS: no data is copied until a file is signed again.

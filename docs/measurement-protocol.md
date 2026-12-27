@@ -96,6 +96,16 @@ So:
   baseline is what another file of the same code shows.
 - A verdict for a candidate counts as an effect of its change only where controls do not show the same. For a
   case in doubt, make more controls (`toolchain/control.sh 2`, ...) and measure that case with all of them.
+- The script signs any build again, so a candidate gets copies as well:
+  `ZLLVM_LLVM_BUILD=<candidate build directory> toolchain/control.sh c1`. Where a fixed difference of a few pages
+  is left, compare groups: the candidate's code under several signatures with the baseline's code under several.
+  The patch of [[M2-localizer-report]] is the example. Its `llc` had a footprint 48 to 96 KiB above the
+  baseline's on six small inputs. Averaged over those inputs, four signatures of the candidate's code were +67,
+  +5, +9 and −19 KiB from the baseline, and four signatures of the baseline's code 0, +7, +21 and +41 KiB: means
+  of +16 and +17 KiB, so the code makes no difference (`bench/results/20261227T005342-m2-localizer-llc-peak-identity`).
+- A control is not the baseline in every respect but the name. The linker signs a binary with one hash per
+  4 KiB page and `codesign` with one per 16 KiB page (`codesign -dvvv`: 13 261 hashes against 3 316 for `llc`),
+  so a control is also about 318 KiB shorter. Controls differ among themselves only in the identifier.
 - A difference in peak memory that a change is expected to make (a new table, a larger buffer) is measured
   directly on the workload that allocates it, with enough paired runs to see it beside the spread of the controls.
 - Instructions retired have a second mode, about 1% above the first, that comes and goes with the state of the
