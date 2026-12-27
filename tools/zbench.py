@@ -59,9 +59,11 @@ def measure(argv, out):
     pid = os.posix_spawn(argv[0], argv, os.environ, file_actions=actions)
     os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)   # exited but not reaped: usage is still readable
     wall = time.perf_counter_ns() - start
-    if LIBPROC.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
-        raise OSError(ctypes.get_errno(), "proc_pid_rusage failed")
-    _, status, usage = os.wait4(pid, 0)
+    try:
+        if LIBPROC.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
+            raise OSError(ctypes.get_errno(), "proc_pid_rusage failed")
+    finally:
+        _, status, usage = os.wait4(pid, 0)
     return {"wall": wall / 1e6, "cpu": (usage.ru_utime + usage.ru_stime) * 1e3, "instr": info[2 + RI_INSTRUCTIONS] / 1e6,
             "cycles": info[2 + RI_CYCLES] / 1e6, "peak": info[2 + RI_PEAK_FOOTPRINT] / 2**20, "rc": os.waitstatus_to_exitcode(status)}
 
@@ -110,7 +112,28 @@ def add_phases(cases, tc, name, compiles):
 def linker_argv(tc, prog, objs, exe, lld=False):
     """The linker command the driver would run, so link samples measure the linker process itself."""
     proc = subprocess.run(corpus.link_cmd(tc, prog, objs, exe, lld) + ["-###"], check=True, capture_output=True, text=True, cwd=corpus.CORPUS)
-    return shlex.split(proc.stderr.strip().splitlines()[-1])
+    argv = shlex.split(proc.stderr.strip().splitlines()[-1])
+    return validate_linker_argv(argv, tc, exe, lld)
+
+
+def validate_linker_argv(argv, tc, exe, lld):
+    # The driver's -### diagnostic is data, not permission to execute an arbitrary
+    # program. Accept only the expected linker and output of this invocation.
+    if not argv:
+        raise ValueError("missing linker command")
+    executable = pathlib.Path(argv[0])
+    if not executable.is_absolute() or not os.access(executable, os.X_OK):
+        raise ValueError("linker must be an executable absolute path")
+    if lld:
+        linker = tc.tool("ld64.lld")
+        expected = {pathlib.Path(linker).resolve()} if linker else set()
+    else:
+        expected = {pathlib.Path("/usr/bin/ld").resolve(), pathlib.Path(sh(["xcrun", "--find", "ld"])).resolve()}
+    if executable.resolve() not in expected:
+        raise ValueError("unexpected linker in clang -### output")
+    if argv.count("-o") != 1 or argv.index("-o") + 1 >= len(argv) or argv[argv.index("-o") + 1] != str(exe):
+        raise ValueError("unexpected output in clang -### linker command")
+    return argv
 
 
 def text_size(path):
@@ -164,11 +187,12 @@ def program_cases(tcs, progs, work, sizes, run_kernels, phases):
                 group["compile"].add(tc, compiles, tmp_objs)
                 if phases:
                     add_phases(phase_cases, tc, f"{prog['name']}/{config}", compiles)
-                if tc.tool("llc"):
+                if any(t.tool("llc") for t in tcs):
                     bcs = [work / tcs[0].name / prog["name"] / config / f"{i}.bc" for i in n]
                     if tc is tcs[0]:
                         for src, bc in zip(prog["src"], bcs):
                             sh(corpus.compile_cmd(tc, prog, src, flags, bc, emit_llvm=True), cwd=corpus.CORPUS)
+                if tc.tool("llc"):
                     level = "-O0" if config == "O0g" else "-O2"
                     group["backend"].add(tc, [[tc.tool("llc"), level, *LLC_FLAGS, bc, "-o", obj] for bc, obj in zip(bcs, tmp_objs)], tmp_objs)
                 link = linker_argv(tc, prog, objs, tmp_exe)
@@ -238,9 +262,19 @@ def environment(tcs, args):
 
 
 def run(args):
-    tcs = [corpus.Toolchain(spec) for spec in args.tc]
+    tcs = corpus.toolchains(args.tc)
     suites = args.suite.split(",")
     work = pathlib.Path(tempfile.mkdtemp(prefix="zllvm-bench-"))
+    try:
+        run_in_work(args, tcs, suites, work)
+    finally:
+        if args.keep_work:
+            print(f"work directory kept (bitcode inputs, objects, executables): {work}")
+        else:
+            shutil.rmtree(work)
+
+
+def run_in_work(args, tcs, suites, work):
     os.chdir(corpus.CORPUS)   # corpus compile commands use paths relative to the corpus root
     meta, sizes, cases = environment(tcs, args), {}, []
     if "startup" in suites:
@@ -262,15 +296,11 @@ def run(args):
                     samples[case.name][tc_name].append(got)
         print(f"round {rnd}/{args.rounds} done, load {os.getloadavg()[0]:.1f}", file=sys.stderr)
     meta.update(load_end=os.getloadavg(), load_per_round=loads, finished=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
-    out = corpus.ROOT / "bench/results" / f"{meta['started'][:19].replace(':', '').replace('-', '')}-{args.label}"
+    out = result_directory(meta["started"], args.label)
     out.mkdir(parents=True)
     columns = {name: {tc: {m: [round(s[m], 4) for s in rows] for m in (*METRICS, "cycles")} for tc, rows in per.items()} for name, per in samples.items()}
     (out / "raw.json").write_text(json.dumps({"meta": meta, "text_bytes": sizes, "samples": columns}, indent=1))
     (out / "report.md").write_text(render(json.loads((out / "raw.json").read_text())))
-    if args.keep_work:
-        print(f"work directory kept (bitcode inputs, objects, executables): {work}")
-    else:
-        shutil.rmtree(work)
     print(out / "report.md")
 
 
@@ -360,9 +390,19 @@ def render(data):
     return "\n".join(lines)
 
 
+def result_directory(started, run_label):
+    # Use only a validated leaf, never a report path supplied by a caller.
+    stamp = datetime.datetime.fromisoformat(started).strftime("%Y%m%dT%H%M%S")
+    root = corpus.ROOT.resolve()
+    results = (root / "bench/results").resolve()
+    if results != root / "bench/results":
+        raise ValueError("benchmark results directory must not be a symlink")
+    return results / f"{stamp}-{label(run_label)}"
+
+
 def label(text):
     """A run label becomes part of a directory name under bench/results."""
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", text):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", text):
         raise argparse.ArgumentTypeError("use letters, digits, '.', '_' and '-' only")
     return text
 
@@ -381,6 +421,8 @@ def main():
     p.add_argument("raw", type=pathlib.Path)
     args = ap.parse_args()
     if args.command == "run":
+        if not 1 <= args.rounds <= 10000:
+            ap.error("rounds must be between 1 and 10000")
         if len(args.tc) > 2:
             raise SystemExit("error: at most two toolchains (baseline and candidate)")
         run(args)
