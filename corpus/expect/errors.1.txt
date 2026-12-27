@@ -1,0 +1,4 @@
+errno c717f4f64d15eeac
+signals 6a5add593aa88165
+atexit registered second, runs first
+atexit registered first, runs last

@@ -1,0 +1,3 @@
+energy_before bfc852591cfa643e
+energy_after bfc852a8b444814b
+position 400d9f27cbe0b254

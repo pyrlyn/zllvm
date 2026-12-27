@@ -35,4 +35,4 @@ An optimization may be accepted with **any measurable, reproducible positive imp
 
 ## Status
 
-Early-stage project. These are project goals, not claims of current performance. Implementation and quantitative baseline measurements are pending.
+Early-stage project. These are project goals, not claims of current performance. The upstream baseline (LLVM 23.1.8 on Apple Silicon) is measured and its bottlenecks are ranked in [docs/M0-baseline-report.md](docs/M0-baseline-report.md); no ZLLVM optimization has been accepted yet. Plan: [ROADMAP.md](ROADMAP.md); current work queue: [docs/next-steps.md](docs/next-steps.md).

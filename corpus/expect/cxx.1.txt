@@ -1,0 +1,6 @@
+objects 20ebaf7b0221ace5
+exceptions c9700f7fe16f181a
+library eed79034dc45b7db
+statics 000000000000084a
+lifetime 00000000000f44a2
+global_dtor 42

@@ -1,0 +1,34 @@
+{
+  "std": {"c": "-std=c17", "cxx": "-std=c++20"},
+  "flags": ["-ffp-contract=off"],
+  "xfail": {
+    "control_flow:g-invariant-O2": "upstream: with -g the prologue of loops() is no longer shrink-wrapped (seen with the pinned LLVM 23.1.8, Homebrew LLVM 23.1.5 and Apple clang 21)"
+  },
+  "programs": [
+    {"name": "int_arith", "kind": "smoke", "src": ["smoke/int_arith.c"]},
+    {"name": "fp_arith", "kind": "smoke", "src": ["smoke/fp_arith.c"]},
+    {"name": "abi", "kind": "smoke", "src": ["smoke/abi_main.c", "smoke/abi_callee.c"], "cross": true},
+    {"name": "control_flow", "kind": "smoke", "src": ["smoke/control_flow.c"]},
+    {"name": "memory", "kind": "smoke", "src": ["smoke/memory.c"]},
+    {"name": "link", "kind": "smoke", "src": ["smoke/link_a.c", "smoke/link_b.c"], "cross": true},
+    {"name": "cxx", "kind": "smoke", "src": ["smoke/cxx.cpp"]},
+    {"name": "threads", "kind": "smoke", "src": ["smoke/threads.c"]},
+    {"name": "vec", "kind": "smoke", "src": ["smoke/vec.c"]},
+    {"name": "errors", "kind": "smoke", "src": ["smoke/errors.c"], "exit": 3},
+    {"name": "nbody", "kind": "kernel", "src": ["kernels/nbody.c"], "bench": 20},
+    {"name": "perm", "kind": "kernel", "src": ["kernels/perm.c"], "bench": 2},
+    {"name": "mandel", "kind": "kernel", "src": ["kernels/mandel.c"], "bench": 8},
+    {"name": "sha256", "kind": "kernel", "src": ["kernels/sha256.c"], "bench": 40},
+    {"name": "lz", "kind": "kernel", "src": ["kernels/lz.c"], "bench": 40},
+    {"name": "interp", "kind": "kernel", "src": ["kernels/interp.c"], "bench": 60},
+    {"name": "matmul", "kind": "kernel", "src": ["kernels/matmul.c"], "bench": 100},
+    {"name": "sort", "kind": "kernel", "src": ["kernels/sort.c"], "bench": 15},
+    {"name": "hashmap", "kind": "kernel", "src": ["kernels/hashmap.c"], "bench": 20},
+    {"name": "containers", "kind": "kernel", "src": ["kernels/containers.cpp"], "bench": 10},
+    {"name": "blake3", "kind": "kernel",
+     "src": ["kernels/blake3_main.c", "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3.c",
+             "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_dispatch.c", "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_portable.c",
+             "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_neon.c"],
+     "flags": ["-I${LLVM_SRC}/llvm/include", "-I${LLVM_BUILD}/include"], "bench": 30}
+  ]
+}
