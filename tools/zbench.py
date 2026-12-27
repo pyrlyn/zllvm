@@ -360,6 +360,13 @@ def render(data):
     return "\n".join(lines)
 
 
+def label(text):
+    """A run label becomes part of a directory name under bench/results."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", text):
+        raise argparse.ArgumentTypeError("use letters, digits, '.', '_' and '-' only")
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -368,7 +375,7 @@ def main():
     r.add_argument("--suite", default="startup,micro,kernels", help="comma list of: startup, micro, kernels, tu; add phases for per-phase cases")
     r.add_argument("--rounds", type=int, default=10)
     r.add_argument("--only", action="append", help="corpus program name; repeatable")
-    r.add_argument("--label", default="baseline")
+    r.add_argument("--label", default="baseline", type=label)
     r.add_argument("--keep-work", action="store_true", help="keep the work directory, e.g. to profile llc on the bitcode inputs")
     p = sub.add_parser("report")
     p.add_argument("raw", type=pathlib.Path)
