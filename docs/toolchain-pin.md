@@ -6,7 +6,8 @@ tags: [zllvm, baseline, toolchain]
 
 # Toolchain pin
 
-Part of [[ROADMAP]] M0. Used by [[measurement-protocol]] and [[M0-baseline-report]].
+Part of [[ROADMAP]] M0. Used by [[measurement-protocol]] and [[M0-baseline-report]]. Changes to LLVM are carried as
+described in [[integration-strategy]].
 
 ## Upstream LLVM baseline
 
@@ -48,7 +49,9 @@ Baseline configuration (see `toolchain/build-llvm.sh` for the exact flags):
 - Built tools: `clang`, `lld`, `llc`, `opt`, `llvm-as`, `llvm-dis`, `llvm-link`, `llvm-objdump`, `llvm-dwarfdump`,
   `llvm-size`, `llvm-nm`, `FileCheck`, `not`, `count`.
 
-Binaries from the build of 2026-12-26 (sha256; bit-for-bit reproducibility of the LLVM build itself is not verified):
+Binaries from the build of 2026-12-26 (sha256). A second build of the same source in another source and build
+directory (the unpatched candidate tree of [[integration-strategy]]) gave bit-identical `clang-23`, `llc`, `lld` and
+`opt`, so on this host the build is reproducible and independent of its location:
 
 | Binary | sha256 |
 |---|---|

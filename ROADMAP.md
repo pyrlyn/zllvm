@@ -20,7 +20,7 @@ See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the exe
 
 ## M1 — Minimal native backend slice
 
-- [ ] Choose integration strategy based on M0 evidence: upstream LLVM changes, compatible alternative paths, or a small independent backend; write down trade-offs.
+- [x] Choose integration strategy based on M0 evidence: upstream LLVM changes, compatible alternative paths, or a small independent backend; write down trade-offs. → [[integration-strategy]] (patch series on the pinned LLVM; gate for revisiting recorded there)
 - [ ] Prove an end-to-end vertical slice: parse/lower representative LLVM IR, emit valid arm64 machine code and an object/executable, link and execute.
 - [ ] Validate calling conventions, stack alignment, relocations, symbols, integer and floating-point semantics, control flow, memory and error handling.
 - **Exit:** differential tests against the pinned baseline and a runnable native smoke suite.

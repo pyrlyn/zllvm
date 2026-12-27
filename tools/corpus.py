@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -109,6 +110,11 @@ class Toolchain:
     def version(self):
         return subprocess.run([self.clang, "--version"], check=True, capture_output=True, text=True).stdout.splitlines()[0]
 
+    def prefix_map(self):
+        """Keeps the location of the toolchain's own headers out of debug info, so that two builds of the same
+        compiler in different directories give identical objects. Must come after other prefix maps: the last match wins."""
+        return [f"-ffile-prefix-map={self.bin.parent}/lib/clang=clang-resource"]
+
 
 def toolchains(specs):
     result = [Toolchain(spec) for spec in specs]
@@ -136,7 +142,29 @@ def compile_cmd(tc, prog, src, config_flags, out, emit_llvm=False):
     """Run with cwd=CORPUS. Prefix maps keep objects independent of checkout and cache locations."""
     std = prog["std"]["cxx" if src.endswith(".cpp") else "c"]
     maps = [f"-ffile-prefix-map={CORPUS}=corpus", f"-ffile-prefix-map={llvm_src()}=llvm-project", f"-ffile-prefix-map={baseline_build()}=llvm-build"]
-    return [tc.clang, std, *prog["flags"], *config_flags, "-isysroot", sdk(), *maps, "-c", src, "-o", str(out)] + (["-emit-llvm"] if emit_llvm else [])
+    return [tc.clang, std, *prog["flags"], *config_flags, "-isysroot", sdk(), *maps, *tc.prefix_map(), "-c", src, "-o", str(out)] + (["-emit-llvm"] if emit_llvm else [])
+
+
+def llvm_database():
+    """Compile commands of the pinned LLVM build, for compiling files from that tree with other compilers."""
+    return json.loads((baseline_build() / "compile_commands.json").read_text())
+
+
+def llvm_tu_flags(entry):
+    """Flags of one compile_commands entry without output, dependency-file, input, optimization, debug and
+    precompiled-header arguments (LLVM's build uses a host-compiler PCH), plus prefix maps. Append the toolchain's
+    prefix_map() and run with cwd=entry["directory"]."""
+    argv, flags, skip = shlex.split(entry["command"])[1:], [], 0
+    for i, arg in enumerate(argv):
+        if skip:
+            skip -= 1
+        elif arg in ("-o", "-MT", "-MF"):
+            skip = 1
+        elif arg == "-Xclang" and argv[i + 1] in ("-include-pch", "-include"):
+            skip = 3   # "-Xclang -include[-pch] -Xclang <file>"
+        elif arg not in ("-c", "-MD", "-Winvalid-pch", entry["file"]) and not arg.startswith(("-O", "-g")):
+            flags.append(arg)
+    return flags + [f"-ffile-prefix-map={llvm_src()}=llvm-project", f"-ffile-prefix-map={baseline_build()}=llvm-build"]
 
 
 def link_cmd(tc, prog, objs, out, lld=False):

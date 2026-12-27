@@ -62,6 +62,9 @@ command (`-fsyntax-only`, `-emit-llvm-only -disable-llvm-passes`, `-emit-llvm-on
   side of zero; otherwise it is `noise`.
 - Backend-only cases feed every toolchain the same bitcode, produced once by the baseline clang.
 - Programs that run are checked against `corpus/expect`; a wrong output aborts the run.
+- A change that is meant to affect only compiler speed must also pass `tools/objdiff.py`: every object of the corpus
+  and of a set of files from the LLVM tree is byte-identical between baseline and candidate. Compile commands map
+  the compiler's own header directory out of debug information, so two builds in different places can be compared.
 
 A run is marked **contended** when the 1-minute load average exceeds a quarter of the core count at any round. Wall
 and CPU time from a contended run are not a clean baseline. Instructions retired and peak memory are still
@@ -74,6 +77,7 @@ BASE=~/.cache/zllvm/build/llvmorg-23.1.8-release/bin
 tools/smoke.py --cc base=$BASE --cc apple=$(xcrun -f clang)          # correctness first
 tools/zbench.py run --tc base=$BASE --rounds 10 --label baseline       # baseline capture
 tools/zbench.py run --tc base=$BASE --tc cand=<candidate bin dir>      # paired comparison
+tools/objdiff.py --tc base=$BASE --tc cand=<candidate bin dir> --llvm 'llvm/lib/Support/*.cpp'   # identical objects
 tools/zbench.py run --tc base=$BASE --suite tu --rounds 3              # large files from the LLVM tree
 tools/zbench.py report bench/results/<run>/raw.json                    # re-render a report
 ```

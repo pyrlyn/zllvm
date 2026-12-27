@@ -214,7 +214,7 @@ def program_cases(tcs, progs, work, sizes, run_kernels, phases):
 
 def tu_cases(tcs, work, phases):
     """Large C++ files from the pinned LLVM tree, with the flags LLVM's own build uses."""
-    database = json.loads((corpus.baseline_build() / "compile_commands.json").read_text())
+    database = corpus.llvm_database()
     cases, phase_cases = [], {}
     for rel in LLVM_TUS:
         source = str((corpus.llvm_src() / rel).resolve())
@@ -223,26 +223,16 @@ def tu_cases(tcs, work, phases):
         if len(entries) != 1:
             raise ValueError(f"expected one pinned compile command for {rel}")
         entry = entries[0]
-        argv, base, skip = shlex.split(entry["command"])[1:], [], 0
-        for i, arg in enumerate(argv):   # drop output, dependency-file, input, optimization and precompiled-header arguments
-            if skip:
-                skip -= 1
-            elif arg in ("-o", "-MT", "-MF"):
-                skip = 1
-            elif arg == "-Xclang" and argv[i + 1] in ("-include-pch", "-include"):
-                skip = 3   # "-Xclang -include[-pch] -Xclang <file>": LLVM's build uses a host-compiler PCH; samples must not
-            elif arg not in ("-c", "-MD", "-Winvalid-pch", entry["file"]) and not arg.startswith(("-O", "-g")):
-                base.append(arg)
-        maps = [f"-ffile-prefix-map={corpus.llvm_src()}=llvm-project", f"-ffile-prefix-map={corpus.baseline_build()}=llvm-build"]
+        base = corpus.llvm_tu_flags(entry)
         name = pathlib.Path(rel).stem
         for config, flags in corpus.CONFIGS.items():
             compile_case, backend_case = Case(f"tu-compile/{name}/{config}"), Case(f"tu-backend/{name}/{config}")
             bc = work / f"{name}.{config}.bc"
-            sh([tcs[0].clang + "++", *base, *flags, *maps, "-emit-llvm", "-c", source, "-o", str(bc)], cwd=build_dir)
+            sh([tcs[0].clang + "++", *base, *flags, *tcs[0].prefix_map(), "-emit-llvm", "-c", source, "-o", str(bc)], cwd=build_dir)
             for tc in tcs:
                 obj = work / tc.name / f"{name}.{config}.o"
                 obj.parent.mkdir(parents=True, exist_ok=True)
-                compile_case.add(tc, [[tc.clang + "++", *base, *flags, *maps, "-c", source, "-o", obj]], [obj])
+                compile_case.add(tc, [[tc.clang + "++", *base, *flags, *tc.prefix_map(), "-c", source, "-o", obj]], [obj])
                 if phases:
                     add_phases(phase_cases, tc, f"{name}/{config}", compile_case.cmds[tc.name])
                 if tc.tool("llc"):
