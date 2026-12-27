@@ -84,7 +84,7 @@ tools/zbench.py report bench/results/<run>/raw.json                    # re-rend
 
 ## Profiling
 
-`tools/profile.py` runs a command under `samply` and prints self and inclusive time per function. `--match` filters by
+`tools/profile.py` runs a supported LLVM compiler command under `samply` and prints self and inclusive time per function. The profiler accepts the documented compiler and backend flags; arbitrary executables, response files and plugin or driver-loading options are rejected. `--match` filters by
 name, which ranks backend passes by their entry points:
 
 ```sh

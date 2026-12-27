@@ -42,6 +42,54 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+COMPILER_TOOLS = re.compile(r"(?:clang(?:\+\+)?|llc|opt|ld64\.lld|ld|lld)(?:-[0-9]+)?")
+# Explicitly supported driver and backend options used by the local benchmark
+# corpus, LLVM's build database and profiling recipes. No response files,
+# plugin loading, arbitrary -Xclang options, driver configs or linker overrides.
+SIMPLE_OPTIONS = {
+    "--version", "-version", "-cc1", "-c", "-S", "-g", "-g0", "-emit-llvm", "-fsyntax-only",
+    "-disable-verify", "-verify-machineinstrs", "-time-passes", "-stats",
+    "-fPIC", "-fvisibility-inlines-hidden", "-pedantic", "-fdiagnostics-color",
+    "-fno-exceptions", "-funwind-tables", "-fno-rtti", "-ffp-contract=off",
+    "-fuse-ld=lld", "-gline-tables-only",
+}
+VALUE_OPTIONS = {"-o", "-isysroot", "-arch", "-target", "-I", "-isystem", "-D", "-U"}
+XCLANG_OPTIONS = {"-fno-pch-timestamp", "-emit-llvm-only", "-disable-llvm-passes"}
+
+
+def compiler_argv(argv):
+    if not argv:
+        raise ValueError("missing compiler command")
+    args = [str(a) for a in argv]
+    if not COMPILER_TOOLS.fullmatch(pathlib.Path(args[0]).name):
+        raise ValueError("unsupported compiler tool")
+    i = 1
+    while i < len(args):
+        token = args[i]
+        if not token or any(ord(c) < 32 for c in token) or token.startswith("@"):
+            raise ValueError("invalid compiler argument")
+        if token == "-Xclang":
+            i += 1
+            if i == len(args) or args[i] not in XCLANG_OPTIONS:
+                raise ValueError("unsupported -Xclang option")
+        elif token in VALUE_OPTIONS:
+            i += 1
+            if i == len(args) or not args[i] or args[i].startswith(("-", "@")) or any(ord(c) < 32 for c in args[i]):
+                raise ValueError(f"invalid value for {token}")
+        elif token in SIMPLE_OPTIONS or re.fullmatch(r"-O(?:[0-3szg]|fast)", token):
+            pass
+        elif re.fullmatch(r"-(?:std|filetype|mtriple|run-pass|target|march|mcpu|ffp-contract)=[A-Za-z0-9+.,_-]+", token):
+            pass
+        elif token.startswith(("-I", "-D", "-U", "-ffile-prefix-map=")) and len(token) > 2:
+            pass
+        elif re.fullmatch(r"-W(?:no-)?[A-Za-z0-9+=_-]+", token):
+            pass
+        elif token.startswith("-"):
+            raise ValueError(f"unsupported compiler argument: {token}")
+        i += 1
+    return args
+
+
 class Toolchain:
     """A directory with clang; llc, ld64.lld and llvm-dwarfdump are optional siblings."""
 
