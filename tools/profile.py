@@ -13,6 +13,7 @@ ranks backend passes without the large per-pass timer overhead of `llc -time-pas
 import argparse
 import bisect
 import collections
+import itertools
 import json
 import pathlib
 import re
@@ -31,14 +32,14 @@ def summarize(profile, syms, top, match=None):
     for thread in profile["threads"]:
         frames, funcs, resources, stacks = thread["frameTable"], thread["funcTable"], thread["resourceTable"], thread["stackTable"]
         label = {}
-        for frame in range(frames["length"]):
-            resource = funcs["resource"][frames["func"][frame]]
+        for frame, func in enumerate(frames["func"]):
+            resource = funcs["resource"][func]
             lib = profile["libs"][resources["lib"][resource]]["debugName"] if resource >= 0 and resources["lib"][resource] is not None else "?"
             starts, table = tables.get(lib, ([], []))
             at = bisect.bisect_right(starts, frames["address"][frame]) - 1
             hit = at >= 0 and frames["address"][frame] < table[at][1]
             label[frame] = f"{lib}`{table[at][2]}" if hit else f"{lib}`?"
-        for stack, weight in zip(thread["samples"]["stack"], thread["samples"]["weight"] or [1] * thread["samples"]["length"]):
+        for stack, weight in zip(thread["samples"]["stack"], thread["samples"]["weight"] or itertools.repeat(1)):
             if stack is None:
                 continue
             total += weight
