@@ -8,12 +8,14 @@
 #
 # Reset refuses both unstaged and staged work not belonging to the selected
 # or previously verified series, unless ZLLVM_DISCARD=1 is explicitly set.
+# ZLLVM_ASSERTIONS=ON uses a separate assertions build.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/env.sh"
 baseline_src=$ZLLVM_LLVM_SRC
 src=$ZLLVM_CACHE/candidate/llvm-project
 build=$ZLLVM_CACHE/build/$LLVM_TAG-candidate
+[ "${ZLLVM_ASSERTIONS:-OFF}" != ON ] || build=$build-asserts
 patches=$here/../patches/$LLVM_TAG
 mode=${1:-reset}
 

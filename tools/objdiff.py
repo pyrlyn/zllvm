@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that toolchains produce byte-identical object files.
 
-  tools/objdiff.py --tc base=BINDIR --tc cand=BINDIR [--llvm 'llvm/lib/Support/*.cpp' ...] [-j N]
+  tools/objdiff.py --tc base=BINDIR --tc cand=BINDIR [--llvm 'llvm/lib/Support/*.cpp' ...] [--config O0g ...] [-j N]
 
 The gate for changes that must only make the compiler faster. Compiles every corpus source at each
 configuration and, for each --llvm glob (relative to the pinned LLVM tree), the matching files with the flags of
@@ -19,11 +19,11 @@ import tempfile
 import corpus
 
 
-def jobs(tcs, globs, tmp):
+def jobs(tcs, globs, configs, tmp):
     """(label, cwd, {toolchain: (argv, object path)}) for every compile."""
     out = []
     for prog in corpus.programs():
-        for config, flags in corpus.CONFIGS.items():
+        for config, flags in configs.items():
             for src in prog["src"]:
                 label = f"{prog['name']}/{config}/{pathlib.Path(src).name}"
                 per_tc = {}
@@ -42,7 +42,7 @@ def jobs(tcs, globs, tmp):
             matched.update(hits)
             base = corpus.llvm_tu_flags(entry)
             driver = "++" if entry["file"].endswith((".cpp", ".cc")) else ""
-            for config, flags in corpus.CONFIGS.items():
+            for config, flags in configs.items():
                 per_tc = {}
                 for tc in tcs:
                     obj = tmp / f"{len(out)}.{tc.name}.o"
@@ -71,6 +71,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tc", action="append", required=True, metavar="NAME=BINDIR", help="give at least two; the first is the reference")
     ap.add_argument("--llvm", action="append", default=[], metavar="GLOB", help="files of the pinned LLVM tree, e.g. 'llvm/lib/Support/*.cpp'")
+    ap.add_argument("--config", action="append", choices=list(corpus.CONFIGS), help="only these configurations (default: all)")
     ap.add_argument("-j", type=int, default=6)
     args = ap.parse_args()
     tcs = corpus.toolchains(args.tc)
@@ -79,7 +80,8 @@ def main():
     if not 1 <= args.j <= 256:
         ap.error("jobs must be between 1 and 256")
     with tempfile.TemporaryDirectory(prefix="zllvm-objdiff-") as tmp:
-        work = jobs(tcs, args.llvm, pathlib.Path(tmp))
+        configs = {name: flags for name, flags in corpus.CONFIGS.items() if not args.config or name in args.config}
+        work = jobs(tcs, args.llvm, configs, pathlib.Path(tmp))
         with concurrent.futures.ThreadPoolExecutor(args.j) as pool:
             results = list(pool.map(run, work))
     bad = [(label, why) for label, why in results if why]

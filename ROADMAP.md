@@ -21,15 +21,16 @@ See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the exe
 ## M1 — Minimal native backend slice
 
 - [x] Choose integration strategy based on M0 evidence: upstream LLVM changes, compatible alternative paths, or a small independent backend; write down trade-offs. → [[integration-strategy]] (patch series on the pinned LLVM; gate for revisiting recorded there)
-- [ ] Prove an end-to-end vertical slice: parse/lower representative LLVM IR, emit valid arm64 machine code and an object/executable, link and execute.
-- [ ] Validate calling conventions, stack alignment, relocations, symbols, integer and floating-point semantics, control flow, memory and error handling.
+- [x] Prove an end-to-end vertical slice: parse/lower representative LLVM IR, emit valid arm64 machine code and an object/executable, link and execute. → with the chosen strategy the slice is the candidate toolchain (pin + `patches/<tag>/series`, `toolchain/candidate.sh`); it compiles, links and runs the 21 programs of the smoke corpus, also from LLVM IR through `llc` ([[M2-localizer-report]])
+- [x] Validate calling conventions, stack alignment, relocations, symbols, integer and floating-point semantics, control flow, memory and error handling. → smoke corpus, coverage listed in [[compatibility-boundary]]; baseline and candidate both pass
 - **Exit:** differential tests against the pinned baseline and a runnable native smoke suite.
+- **Status:** exit criteria met on 2026-12-27 by `tools/smoke.py`, `tools/objdiff.py` (objects against the baseline) and `tools/litdiff.py` (LLVM's own tests against the baseline). This reads M1 in the light of the chosen strategy; the owner is asked to confirm it in [[next-steps]].
 
 ## M2 — Fast debug / cold-start path
 
 - [ ] Measure and reduce initialization, allocation, IR materialization and pass-manager overhead.
 - [ ] Evaluate a streamlined lowering and instruction-selection path and cheap register allocation; preserve ABI and practical debug information.
-- [ ] Reduce redundant traversals, object emission and linker handoff overhead, guided by profiles.
+- [ ] Reduce redundant traversals, object emission and linker handoff overhead, guided by profiles. First change: the quadratic first-user scan of the GlobalISel `Localizer`, `backend/blake3/O0g` −61% instructions with identical objects → [[M2-localizer-report]]
 - [ ] Evaluate safe function-level parallelism only when measurements justify its overhead.
 - [ ] Extend the debug differential suite: stepping, breakpoints, variable locations, unwinding, boundary cases.
 - **Exit:** measured improvement in cold compiler startup and/or backend latency, with full correctness and no unapproved regressions.

@@ -1,0 +1,2378 @@
+[GlobalISel] Localizer: find first users by position in large blocks
+
+localizeIntraBlock moves each localized instruction to just before its first
+user in the block, and finds that user by scanning forward from the
+instruction. A scan takes time proportional to the distance, so a large block
+with many localized instructions takes time quadratic in its size. In the
+-O0 -g code of BLAKE3's NEON implementation, one block of 24305 instructions
+takes 55 million scan steps, which is three quarters of all that llc does.
+
+After one scan of 128 steps or more in a block, make every 32nd instruction of
+that block a checkpoint, with a number that increases along the block. The
+position of an instruction is then the number of the first checkpoint at or
+after it together with the distance to it, and the first user is the user with
+the lowest position after the instruction. A checkpoint that is moved hands
+its number to the next instruction. A block is numbered again when moved
+instructions have made the way to a checkpoint long. Blocks without a long
+scan are handled as before.
+
+Generated code does not change: the first user that is found is the same, so
+the order of the instructions in the output is the same.
+
+Evidence: docs/M2-localizer-report.md.
+Base: llvmorg-23.1.8 (8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)
+Licence: Apache-2.0 WITH LLVM-exception, as the files that it changes.
+---
+diff --git a/llvm/lib/CodeGen/GlobalISel/Localizer.cpp b/llvm/lib/CodeGen/GlobalISel/Localizer.cpp
+index 77ca27bcc..b322c2fdb 100644
+--- a/llvm/lib/CodeGen/GlobalISel/Localizer.cpp
++++ b/llvm/lib/CodeGen/GlobalISel/Localizer.cpp
+@@ -148,6 +148,101 @@ bool Localizer::localizeInterBlock(MachineFunction &MF,
+   return Changed;
+ }
+ 
++namespace {
++
++/// The order of the instructions in large blocks, for finding which of some
++/// instructions of a block comes first without walking from one to another.
++///
++/// Every Stride-th instruction of a numbered block is a checkpoint, with a
++/// number that increases along the block. The position of an instruction is
++/// given by the first checkpoint at or after it and by its distance to it.
++class BlockOrder {
++  static constexpr unsigned Stride = 32;
++  /// Number a block again when instructions that were moved to between two
++  /// checkpoints have made the way to a checkpoint this long.
++  static constexpr unsigned MaxSteps = 4 * Stride;
++
++  /// The checkpoints of the numbered blocks and their numbers, which are not
++  /// zero.
++  DenseMap<const MachineInstr *, unsigned> Checkpoints;
++  SmallPtrSet<const MachineBasicBlock *, 4> Numbered;
++
++  /// A value that increases along the block of \p MI. \p Steps is set to the
++  /// distance from \p MI to the first checkpoint at or after it, or to the
++  /// end of the block if there is none.
++  uint64_t position(const MachineInstr &MI, unsigned &Steps) const {
++    unsigned Number = ~0U;
++    Steps = 0;
++    for (MachineBasicBlock::const_iterator I(MI), E = MI.getParent()->end();
++         I != E; ++I, ++Steps) {
++      auto It = Checkpoints.find(&*I);
++      if (It != Checkpoints.end()) {
++        Number = It->second;
++        break;
++      }
++    }
++    return (uint64_t(Number) << 32) - Steps;
++  }
++
++public:
++  bool isNumbered(const MachineBasicBlock &MBB) const {
++    return Numbered.contains(&MBB);
++  }
++
++  /// Place the checkpoints of \p MBB, anew if it has some.
++  void number(const MachineBasicBlock &MBB) {
++    Numbered.insert(&MBB);
++    unsigned Index = 0;
++    for (const MachineInstr &MI : MBB) {
++      if (++Index % Stride == 0)
++        Checkpoints[&MI] = Index / Stride;
++      else
++        Checkpoints.erase(&MI);
++    }
++  }
++
++  /// To be called before \p MI is moved within its numbered block. If it is a
++  /// checkpoint, the instruction after it becomes one in its place.
++  void willMove(const MachineInstr &MI) {
++    auto It = Checkpoints.find(&MI);
++    if (It == Checkpoints.end())
++      return;
++    unsigned Number = It->second;
++    Checkpoints.erase(It);
++    MachineBasicBlock::const_iterator Next = std::next(MI.getIterator());
++    // A next instruction that is a checkpoint already keeps its own number.
++    if (Next != MI.getParent()->end())
++      Checkpoints.try_emplace(&*Next, Number);
++  }
++
++  /// The first of \p Users that comes after \p MI in its numbered block, or
++  /// null if there is none.
++  MachineInstr *firstUserAfter(const MachineInstr &MI,
++                               const SmallPtrSetImpl<MachineInstr *> &Users) {
++    const MachineBasicBlock &MBB = *MI.getParent();
++    unsigned Steps;
++    const uint64_t After = position(MI, Steps);
++    bool FarFromCheckpoint = Steps > MaxSteps;
++    MachineInstr *First = nullptr;
++    uint64_t FirstPosition = 0;
++    for (MachineInstr *UseMI : Users) {
++      if (UseMI->getParent() != &MBB)
++        continue;
++      uint64_t Position = position(*UseMI, Steps);
++      FarFromCheckpoint |= Steps > MaxSteps;
++      if (Position > After && (!First || Position < FirstPosition)) {
++        First = UseMI;
++        FirstPosition = Position;
++      }
++    }
++    if (FarFromCheckpoint)
++      number(MBB);
++    return First;
++  }
++};
++
++} // end anonymous namespace
++
+ bool Localizer::localizeIntraBlock(LocalizedSetVecT &LocalizedInstrs) {
+   bool Changed = false;
+ 
+@@ -157,6 +252,14 @@ bool Localizer::localizeIntraBlock(LocalizedSetVecT &LocalizedInstrs) {
+   // FIXME: Consider doing inst duplication if live ranges are very long due to
+   // many users, but this case may be better served by regalloc improvements.
+ 
++  // Scanning from an instruction to its first user takes time proportional to
++  // the distance between them, and in a large block with many localized
++  // instructions that adds up to quadratic time. After one long scan in a
++  // block, number the block and find the first users by their positions. Both
++  // ways find the same instruction.
++  const unsigned LongScan = 128;
++  BlockOrder Order;
++
+   for (MachineInstr *MI : LocalizedInstrs) {
+     Register Reg = MI->getOperand(0).getReg();
+     MachineBasicBlock &MBB = *MI->getParent();
+@@ -176,13 +279,24 @@ bool Localizer::localizeIntraBlock(LocalizedSetVecT &LocalizedInstrs) {
+       II = MBB.getFirstTerminatorForward();
+       LLVM_DEBUG(dbgs() << "Only phi users: moving inst to end: " << *MI);
+     } else {
+-      ++II;
+-      while (II != MBB.end() && !Users.count(&*II))
+-        ++II;
++      if (Order.isNumbered(MBB)) {
++        MachineInstr *FirstUser = Order.firstUserAfter(*MI, Users);
++        II = FirstUser ? MachineBasicBlock::iterator(FirstUser) : MBB.end();
++      } else {
++        unsigned Steps = 0;
++        do {
++          ++II;
++          ++Steps;
++        } while (II != MBB.end() && !Users.count(&*II));
++        if (Steps >= LongScan)
++          Order.number(MBB);
++      }
+       assert(II != MBB.end() && "Didn't find the user in the MBB");
+       LLVM_DEBUG(dbgs() << "Intra-block: moving " << *MI << " before " << *II);
+     }
+ 
++    if (Order.isNumbered(MBB))
++      Order.willMove(*MI);
+     MI->removeFromParent();
+     MBB.insert(II, MI);
+     Changed = true;
+diff --git a/llvm/test/CodeGen/AArch64/GlobalISel/localizer-large-block.mir b/llvm/test/CodeGen/AArch64/GlobalISel/localizer-large-block.mir
+new file mode 100644
+index 000000000..40695cecb
+--- /dev/null
++++ b/llvm/test/CodeGen/AArch64/GlobalISel/localizer-large-block.mir
+@@ -0,0 +1,2198 @@
++# NOTE: Assertions have been autogenerated by utils/update_mir_test_checks.py UTC_ARGS: --version 6
++# RUN: llc -O0 -mtriple=aarch64-apple-ios -run-pass=localizer -verify-machineinstrs %s -o - | FileCheck %s
++
++# In a large block the localizer finds the first user of each localized
++# instruction by the positions of the instructions, where in a small block it
++# scans for it. Both must give the same order. The expected output of these
++# tests was generated with the scan alone.
++
++---
++name:            first_user_order
++alignment:       4
++legalized:       true
++regBankSelected: true
++tracksRegLiveness: true
++body:             |
++  ; CHECK-LABEL: name: first_user_order
++  ; CHECK: bb.0:
++  ; CHECK-NEXT:   successors: %bb.1(0x80000000)
++  ; CHECK-NEXT:   liveins: $x0
++  ; CHECK-NEXT: {{  $}}
++  ; CHECK-NEXT:   %ptr:gpr(p0) = COPY $x0
++  ; CHECK-NEXT:   %c95:gpr(s32) = G_CONSTANT i32 95
++  ; CHECK-NEXT:   G_STORE %c95(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c94:gpr(s32) = G_CONSTANT i32 94
++  ; CHECK-NEXT:   G_STORE %c94(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c93:gpr(s32) = G_CONSTANT i32 93
++  ; CHECK-NEXT:   G_STORE %c93(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c92:gpr(s32) = G_CONSTANT i32 92
++  ; CHECK-NEXT:   G_STORE %c92(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c91:gpr(s32) = G_CONSTANT i32 91
++  ; CHECK-NEXT:   G_STORE %c91(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c90:gpr(s32) = G_CONSTANT i32 90
++  ; CHECK-NEXT:   G_STORE %c90(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c89:gpr(s32) = G_CONSTANT i32 89
++  ; CHECK-NEXT:   G_STORE %c89(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c88:gpr(s32) = G_CONSTANT i32 88
++  ; CHECK-NEXT:   G_STORE %c88(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c87:gpr(s32) = G_CONSTANT i32 87
++  ; CHECK-NEXT:   G_STORE %c87(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c86:gpr(s32) = G_CONSTANT i32 86
++  ; CHECK-NEXT:   G_STORE %c86(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c85:gpr(s32) = G_CONSTANT i32 85
++  ; CHECK-NEXT:   G_STORE %c85(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c84:gpr(s32) = G_CONSTANT i32 84
++  ; CHECK-NEXT:   G_STORE %c84(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c83:gpr(s32) = G_CONSTANT i32 83
++  ; CHECK-NEXT:   G_STORE %c83(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c82:gpr(s32) = G_CONSTANT i32 82
++  ; CHECK-NEXT:   G_STORE %c82(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c81:gpr(s32) = G_CONSTANT i32 81
++  ; CHECK-NEXT:   G_STORE %c81(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c80:gpr(s32) = G_CONSTANT i32 80
++  ; CHECK-NEXT:   G_STORE %c80(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c79:gpr(s32) = G_CONSTANT i32 79
++  ; CHECK-NEXT:   G_STORE %c79(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c78:gpr(s32) = G_CONSTANT i32 78
++  ; CHECK-NEXT:   G_STORE %c78(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c77:gpr(s32) = G_CONSTANT i32 77
++  ; CHECK-NEXT:   G_STORE %c77(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c76:gpr(s32) = G_CONSTANT i32 76
++  ; CHECK-NEXT:   G_STORE %c76(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c75:gpr(s32) = G_CONSTANT i32 75
++  ; CHECK-NEXT:   G_STORE %c75(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c74:gpr(s32) = G_CONSTANT i32 74
++  ; CHECK-NEXT:   G_STORE %c74(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c73:gpr(s32) = G_CONSTANT i32 73
++  ; CHECK-NEXT:   G_STORE %c73(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c72:gpr(s32) = G_CONSTANT i32 72
++  ; CHECK-NEXT:   G_STORE %c72(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c71:gpr(s32) = G_CONSTANT i32 71
++  ; CHECK-NEXT:   G_STORE %c71(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c70:gpr(s32) = G_CONSTANT i32 70
++  ; CHECK-NEXT:   G_STORE %c70(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c69:gpr(s32) = G_CONSTANT i32 69
++  ; CHECK-NEXT:   G_STORE %c69(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c68:gpr(s32) = G_CONSTANT i32 68
++  ; CHECK-NEXT:   G_STORE %c68(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c67:gpr(s32) = G_CONSTANT i32 67
++  ; CHECK-NEXT:   G_STORE %c67(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c66:gpr(s32) = G_CONSTANT i32 66
++  ; CHECK-NEXT:   G_STORE %c66(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c65:gpr(s32) = G_CONSTANT i32 65
++  ; CHECK-NEXT:   G_STORE %c65(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c64:gpr(s32) = G_CONSTANT i32 64
++  ; CHECK-NEXT:   G_STORE %c64(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c63:gpr(s32) = G_CONSTANT i32 63
++  ; CHECK-NEXT:   G_STORE %c63(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c62:gpr(s32) = G_CONSTANT i32 62
++  ; CHECK-NEXT:   G_STORE %c62(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c61:gpr(s32) = G_CONSTANT i32 61
++  ; CHECK-NEXT:   G_STORE %c61(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c60:gpr(s32) = G_CONSTANT i32 60
++  ; CHECK-NEXT:   G_STORE %c60(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c59:gpr(s32) = G_CONSTANT i32 59
++  ; CHECK-NEXT:   G_STORE %c59(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c58:gpr(s32) = G_CONSTANT i32 58
++  ; CHECK-NEXT:   G_STORE %c58(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c57:gpr(s32) = G_CONSTANT i32 57
++  ; CHECK-NEXT:   G_STORE %c57(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c56:gpr(s32) = G_CONSTANT i32 56
++  ; CHECK-NEXT:   G_STORE %c56(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c3:gpr(s32) = G_CONSTANT i32 3
++  ; CHECK-NEXT:   G_STORE %c3(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c10:gpr(s32) = G_CONSTANT i32 10
++  ; CHECK-NEXT:   G_STORE %c10(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c17:gpr(s32) = G_CONSTANT i32 17
++  ; CHECK-NEXT:   G_STORE %c17(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c24:gpr(s32) = G_CONSTANT i32 24
++  ; CHECK-NEXT:   G_STORE %c24(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k0:gpr(s64) = G_CONSTANT i64 4096
++  ; CHECK-NEXT:   G_STORE %k0(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   %c31:gpr(s32) = G_CONSTANT i32 31
++  ; CHECK-NEXT:   G_STORE %c31(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c38:gpr(s32) = G_CONSTANT i32 38
++  ; CHECK-NEXT:   G_STORE %c38(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c45:gpr(s32) = G_CONSTANT i32 45
++  ; CHECK-NEXT:   G_STORE %c45(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c52:gpr(s32) = G_CONSTANT i32 52
++  ; CHECK-NEXT:   G_STORE %c52(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c59(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c66(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %p0:gpr(p0) = G_INTTOPTR %k0(s64)
++  ; CHECK-NEXT:   G_STORE %c73(s32), %p0(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c80(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c87(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c94(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c5:gpr(s32) = G_CONSTANT i32 5
++  ; CHECK-NEXT:   G_STORE %c5(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c12:gpr(s32) = G_CONSTANT i32 12
++  ; CHECK-NEXT:   G_STORE %c12(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c19:gpr(s32) = G_CONSTANT i32 19
++  ; CHECK-NEXT:   G_STORE %c19(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c26:gpr(s32) = G_CONSTANT i32 26
++  ; CHECK-NEXT:   G_STORE %c26(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c33:gpr(s32) = G_CONSTANT i32 33
++  ; CHECK-NEXT:   G_STORE %c33(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k1:gpr(s64) = G_CONSTANT i64 4104
++  ; CHECK-NEXT:   G_STORE %k1(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   %c40:gpr(s32) = G_CONSTANT i32 40
++  ; CHECK-NEXT:   G_STORE %c40(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c47:gpr(s32) = G_CONSTANT i32 47
++  ; CHECK-NEXT:   G_STORE %c47(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c54:gpr(s32) = G_CONSTANT i32 54
++  ; CHECK-NEXT:   G_STORE %c54(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c61(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c68(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c75(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %p1:gpr(p0) = G_INTTOPTR %k1(s64)
++  ; CHECK-NEXT:   G_STORE %c82(s32), %p1(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c89(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c0:gpr(s32) = G_CONSTANT i32 0
++  ; CHECK-NEXT:   G_STORE %c0(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c7:gpr(s32) = G_CONSTANT i32 7
++  ; CHECK-NEXT:   G_STORE %c7(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c14:gpr(s32) = G_CONSTANT i32 14
++  ; CHECK-NEXT:   G_STORE %c14(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c21:gpr(s32) = G_CONSTANT i32 21
++  ; CHECK-NEXT:   G_STORE %c21(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c28:gpr(s32) = G_CONSTANT i32 28
++  ; CHECK-NEXT:   G_STORE %c28(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c35:gpr(s32) = G_CONSTANT i32 35
++  ; CHECK-NEXT:   G_STORE %c35(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c42:gpr(s32) = G_CONSTANT i32 42
++  ; CHECK-NEXT:   G_STORE %c42(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c49:gpr(s32) = G_CONSTANT i32 49
++  ; CHECK-NEXT:   G_STORE %c49(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c56(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c63(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c70(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c77(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c84(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k2:gpr(s64) = G_CONSTANT i64 4112
++  ; CHECK-NEXT:   %p2:gpr(p0) = G_INTTOPTR %k2(s64)
++  ; CHECK-NEXT:   G_STORE %c91(s32), %p2(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c2:gpr(s32) = G_CONSTANT i32 2
++  ; CHECK-NEXT:   G_STORE %c2(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c9:gpr(s32) = G_CONSTANT i32 9
++  ; CHECK-NEXT:   G_STORE %c9(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c16:gpr(s32) = G_CONSTANT i32 16
++  ; CHECK-NEXT:   G_STORE %c16(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c23:gpr(s32) = G_CONSTANT i32 23
++  ; CHECK-NEXT:   G_STORE %c23(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c30:gpr(s32) = G_CONSTANT i32 30
++  ; CHECK-NEXT:   G_STORE %c30(s32), %p1(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c37:gpr(s32) = G_CONSTANT i32 37
++  ; CHECK-NEXT:   G_STORE %c37(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c44:gpr(s32) = G_CONSTANT i32 44
++  ; CHECK-NEXT:   G_STORE %c44(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c51:gpr(s32) = G_CONSTANT i32 51
++  ; CHECK-NEXT:   G_STORE %c51(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c58(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %k2(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c65(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c72(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c79(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c86(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c93(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c4:gpr(s32) = G_CONSTANT i32 4
++  ; CHECK-NEXT:   %k3:gpr(s64) = G_CONSTANT i64 4120
++  ; CHECK-NEXT:   %p3:gpr(p0) = G_INTTOPTR %k3(s64)
++  ; CHECK-NEXT:   G_STORE %c4(s32), %p3(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c11:gpr(s32) = G_CONSTANT i32 11
++  ; CHECK-NEXT:   G_STORE %c11(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c18:gpr(s32) = G_CONSTANT i32 18
++  ; CHECK-NEXT:   G_STORE %c18(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c25:gpr(s32) = G_CONSTANT i32 25
++  ; CHECK-NEXT:   G_STORE %c25(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c32:gpr(s32) = G_CONSTANT i32 32
++  ; CHECK-NEXT:   G_STORE %c32(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c39:gpr(s32) = G_CONSTANT i32 39
++  ; CHECK-NEXT:   G_STORE %c39(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c46:gpr(s32) = G_CONSTANT i32 46
++  ; CHECK-NEXT:   G_STORE %c46(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c53:gpr(s32) = G_CONSTANT i32 53
++  ; CHECK-NEXT:   G_STORE %c53(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c60(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k4:gpr(s64) = G_CONSTANT i64 4128
++  ; CHECK-NEXT:   G_STORE %k4(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c67(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %k3(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c74(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c81(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c88(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c95(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c6:gpr(s32) = G_CONSTANT i32 6
++  ; CHECK-NEXT:   G_STORE %c6(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c13:gpr(s32) = G_CONSTANT i32 13
++  ; CHECK-NEXT:   %p4:gpr(p0) = G_INTTOPTR %k4(s64)
++  ; CHECK-NEXT:   G_STORE %c13(s32), %p4(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c20:gpr(s32) = G_CONSTANT i32 20
++  ; CHECK-NEXT:   G_STORE %c20(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c27:gpr(s32) = G_CONSTANT i32 27
++  ; CHECK-NEXT:   G_STORE %c27(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c34:gpr(s32) = G_CONSTANT i32 34
++  ; CHECK-NEXT:   G_STORE %c34(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c41:gpr(s32) = G_CONSTANT i32 41
++  ; CHECK-NEXT:   G_STORE %c41(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c48:gpr(s32) = G_CONSTANT i32 48
++  ; CHECK-NEXT:   G_STORE %c48(s32), %p3(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c55:gpr(s32) = G_CONSTANT i32 55
++  ; CHECK-NEXT:   G_STORE %c55(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c62(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c69(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k5:gpr(s64) = G_CONSTANT i64 4136
++  ; CHECK-NEXT:   G_STORE %k5(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c76(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c83(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c90(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c1:gpr(s32) = G_CONSTANT i32 1
++  ; CHECK-NEXT:   G_STORE %c1(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c8:gpr(s32) = G_CONSTANT i32 8
++  ; CHECK-NEXT:   G_STORE %c8(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c15:gpr(s32) = G_CONSTANT i32 15
++  ; CHECK-NEXT:   G_STORE %c15(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c22:gpr(s32) = G_CONSTANT i32 22
++  ; CHECK-NEXT:   %p5:gpr(p0) = G_INTTOPTR %k5(s64)
++  ; CHECK-NEXT:   G_STORE %c22(s32), %p5(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c29:gpr(s32) = G_CONSTANT i32 29
++  ; CHECK-NEXT:   G_STORE %c29(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c36:gpr(s32) = G_CONSTANT i32 36
++  ; CHECK-NEXT:   G_STORE %c36(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c43:gpr(s32) = G_CONSTANT i32 43
++  ; CHECK-NEXT:   G_STORE %c43(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %c50:gpr(s32) = G_CONSTANT i32 50
++  ; CHECK-NEXT:   G_STORE %c50(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c57(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c64(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c71(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c78(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c85(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c92(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c0(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c5(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c10(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c15(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k6:gpr(s64) = G_CONSTANT i64 4144
++  ; CHECK-NEXT:   %p6:gpr(p0) = G_INTTOPTR %k6(s64)
++  ; CHECK-NEXT:   G_STORE %c20(s32), %p6(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c25(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c30(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c35(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c40(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c45(s32), %p5(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c50(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c55(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c4(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c9(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %k6(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c14(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c19(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c24(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c29(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c34(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %k7:gpr(s64) = G_CONSTANT i64 4152
++  ; CHECK-NEXT:   %p7:gpr(p0) = G_INTTOPTR %k7(s64)
++  ; CHECK-NEXT:   G_STORE %c39(s32), %p7(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c44(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c49(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c54(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c3(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c8(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c13(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c18(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c23(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c28(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %k7(s64), %ptr(p0) :: (store (s64))
++  ; CHECK-NEXT:   G_STORE %c33(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c38(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c43(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c48(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c53(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c2(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c7(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c12(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c17(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c22(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c27(s32), %p7(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c32(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c37(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c42(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c47(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c52(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c1(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c6(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c11(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c16(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c21(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c26(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c31(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c36(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c41(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c46(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   G_STORE %c51(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   %sunk:gpr(s32) = G_CONSTANT i32 1000
++  ; CHECK-NEXT:   G_BR %bb.1
++  ; CHECK-NEXT: {{  $}}
++  ; CHECK-NEXT: bb.1:
++  ; CHECK-NEXT:   %phi:gpr(s32) = G_PHI %sunk(s32), %bb.0
++  ; CHECK-NEXT:   G_STORE %phi(s32), %ptr(p0) :: (store (s32))
++  ; CHECK-NEXT:   RET_ReallyLR
++  bb.0:
++    successors: %bb.1
++    liveins: $x0
++
++    ; The constants are localized from the last one to the first, then the
++    ; pointers, then %sunk. The scans for the first users of %c95 to %c56 get
++    ; longer, and the scan for %c55 is long enough for the block to be
++    ; numbered. The first users of the rest are found by position, and some of
++    ; the rest are checkpoints when they are moved. %p0 to %p7 have one or two
++    ; users. Each of them is the first user of a %k, or comes after it, at the
++    ; place that it was moved to. %sunk has no user but the phi and goes to
++    ; the end of the block.
++    %ptr:gpr(p0) = COPY $x0
++    %sunk:gpr(s32) = G_CONSTANT i32 1000
++    %k0:gpr(s64) = G_CONSTANT i64 4096
++    %p0:gpr(p0) = G_INTTOPTR %k0(s64)
++    %k1:gpr(s64) = G_CONSTANT i64 4104
++    %p1:gpr(p0) = G_INTTOPTR %k1(s64)
++    %k2:gpr(s64) = G_CONSTANT i64 4112
++    %p2:gpr(p0) = G_INTTOPTR %k2(s64)
++    %k3:gpr(s64) = G_CONSTANT i64 4120
++    %p3:gpr(p0) = G_INTTOPTR %k3(s64)
++    %k4:gpr(s64) = G_CONSTANT i64 4128
++    %p4:gpr(p0) = G_INTTOPTR %k4(s64)
++    %k5:gpr(s64) = G_CONSTANT i64 4136
++    %p5:gpr(p0) = G_INTTOPTR %k5(s64)
++    %k6:gpr(s64) = G_CONSTANT i64 4144
++    %p6:gpr(p0) = G_INTTOPTR %k6(s64)
++    %k7:gpr(s64) = G_CONSTANT i64 4152
++    %p7:gpr(p0) = G_INTTOPTR %k7(s64)
++    %c0:gpr(s32) = G_CONSTANT i32 0
++    %c1:gpr(s32) = G_CONSTANT i32 1
++    %c2:gpr(s32) = G_CONSTANT i32 2
++    %c3:gpr(s32) = G_CONSTANT i32 3
++    %c4:gpr(s32) = G_CONSTANT i32 4
++    %c5:gpr(s32) = G_CONSTANT i32 5
++    %c6:gpr(s32) = G_CONSTANT i32 6
++    %c7:gpr(s32) = G_CONSTANT i32 7
++    %c8:gpr(s32) = G_CONSTANT i32 8
++    %c9:gpr(s32) = G_CONSTANT i32 9
++    %c10:gpr(s32) = G_CONSTANT i32 10
++    %c11:gpr(s32) = G_CONSTANT i32 11
++    %c12:gpr(s32) = G_CONSTANT i32 12
++    %c13:gpr(s32) = G_CONSTANT i32 13
++    %c14:gpr(s32) = G_CONSTANT i32 14
++    %c15:gpr(s32) = G_CONSTANT i32 15
++    %c16:gpr(s32) = G_CONSTANT i32 16
++    %c17:gpr(s32) = G_CONSTANT i32 17
++    %c18:gpr(s32) = G_CONSTANT i32 18
++    %c19:gpr(s32) = G_CONSTANT i32 19
++    %c20:gpr(s32) = G_CONSTANT i32 20
++    %c21:gpr(s32) = G_CONSTANT i32 21
++    %c22:gpr(s32) = G_CONSTANT i32 22
++    %c23:gpr(s32) = G_CONSTANT i32 23
++    %c24:gpr(s32) = G_CONSTANT i32 24
++    %c25:gpr(s32) = G_CONSTANT i32 25
++    %c26:gpr(s32) = G_CONSTANT i32 26
++    %c27:gpr(s32) = G_CONSTANT i32 27
++    %c28:gpr(s32) = G_CONSTANT i32 28
++    %c29:gpr(s32) = G_CONSTANT i32 29
++    %c30:gpr(s32) = G_CONSTANT i32 30
++    %c31:gpr(s32) = G_CONSTANT i32 31
++    %c32:gpr(s32) = G_CONSTANT i32 32
++    %c33:gpr(s32) = G_CONSTANT i32 33
++    %c34:gpr(s32) = G_CONSTANT i32 34
++    %c35:gpr(s32) = G_CONSTANT i32 35
++    %c36:gpr(s32) = G_CONSTANT i32 36
++    %c37:gpr(s32) = G_CONSTANT i32 37
++    %c38:gpr(s32) = G_CONSTANT i32 38
++    %c39:gpr(s32) = G_CONSTANT i32 39
++    %c40:gpr(s32) = G_CONSTANT i32 40
++    %c41:gpr(s32) = G_CONSTANT i32 41
++    %c42:gpr(s32) = G_CONSTANT i32 42
++    %c43:gpr(s32) = G_CONSTANT i32 43
++    %c44:gpr(s32) = G_CONSTANT i32 44
++    %c45:gpr(s32) = G_CONSTANT i32 45
++    %c46:gpr(s32) = G_CONSTANT i32 46
++    %c47:gpr(s32) = G_CONSTANT i32 47
++    %c48:gpr(s32) = G_CONSTANT i32 48
++    %c49:gpr(s32) = G_CONSTANT i32 49
++    %c50:gpr(s32) = G_CONSTANT i32 50
++    %c51:gpr(s32) = G_CONSTANT i32 51
++    %c52:gpr(s32) = G_CONSTANT i32 52
++    %c53:gpr(s32) = G_CONSTANT i32 53
++    %c54:gpr(s32) = G_CONSTANT i32 54
++    %c55:gpr(s32) = G_CONSTANT i32 55
++    %c56:gpr(s32) = G_CONSTANT i32 56
++    %c57:gpr(s32) = G_CONSTANT i32 57
++    %c58:gpr(s32) = G_CONSTANT i32 58
++    %c59:gpr(s32) = G_CONSTANT i32 59
++    %c60:gpr(s32) = G_CONSTANT i32 60
++    %c61:gpr(s32) = G_CONSTANT i32 61
++    %c62:gpr(s32) = G_CONSTANT i32 62
++    %c63:gpr(s32) = G_CONSTANT i32 63
++    %c64:gpr(s32) = G_CONSTANT i32 64
++    %c65:gpr(s32) = G_CONSTANT i32 65
++    %c66:gpr(s32) = G_CONSTANT i32 66
++    %c67:gpr(s32) = G_CONSTANT i32 67
++    %c68:gpr(s32) = G_CONSTANT i32 68
++    %c69:gpr(s32) = G_CONSTANT i32 69
++    %c70:gpr(s32) = G_CONSTANT i32 70
++    %c71:gpr(s32) = G_CONSTANT i32 71
++    %c72:gpr(s32) = G_CONSTANT i32 72
++    %c73:gpr(s32) = G_CONSTANT i32 73
++    %c74:gpr(s32) = G_CONSTANT i32 74
++    %c75:gpr(s32) = G_CONSTANT i32 75
++    %c76:gpr(s32) = G_CONSTANT i32 76
++    %c77:gpr(s32) = G_CONSTANT i32 77
++    %c78:gpr(s32) = G_CONSTANT i32 78
++    %c79:gpr(s32) = G_CONSTANT i32 79
++    %c80:gpr(s32) = G_CONSTANT i32 80
++    %c81:gpr(s32) = G_CONSTANT i32 81
++    %c82:gpr(s32) = G_CONSTANT i32 82
++    %c83:gpr(s32) = G_CONSTANT i32 83
++    %c84:gpr(s32) = G_CONSTANT i32 84
++    %c85:gpr(s32) = G_CONSTANT i32 85
++    %c86:gpr(s32) = G_CONSTANT i32 86
++    %c87:gpr(s32) = G_CONSTANT i32 87
++    %c88:gpr(s32) = G_CONSTANT i32 88
++    %c89:gpr(s32) = G_CONSTANT i32 89
++    %c90:gpr(s32) = G_CONSTANT i32 90
++    %c91:gpr(s32) = G_CONSTANT i32 91
++    %c92:gpr(s32) = G_CONSTANT i32 92
++    %c93:gpr(s32) = G_CONSTANT i32 93
++    %c94:gpr(s32) = G_CONSTANT i32 94
++    %c95:gpr(s32) = G_CONSTANT i32 95
++    G_STORE %c95(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c94(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c93(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c92(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c91(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c90(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c89(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c88(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c87(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c86(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c85(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c84(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c83(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c82(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c81(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c80(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c79(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c78(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c77(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c76(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c75(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c74(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c73(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c72(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c71(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c70(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c69(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c68(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c67(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c66(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c65(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c64(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c63(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c62(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c61(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c60(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c59(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c58(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c57(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c56(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c3(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c10(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c17(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c24(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k0(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c31(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c38(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c45(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c52(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c59(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c66(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c73(s32), %p0(p0) :: (store (s32))
++    G_STORE %c80(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c87(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c94(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c5(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c12(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c19(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c26(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c33(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k1(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c40(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c47(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c54(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c61(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c68(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c75(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c82(s32), %p1(p0) :: (store (s32))
++    G_STORE %c89(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c0(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c7(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c14(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c21(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c28(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c35(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c42(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c49(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c56(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c63(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c70(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c77(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c84(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c91(s32), %p2(p0) :: (store (s32))
++    G_STORE %c2(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c9(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c16(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c23(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c30(s32), %p1(p0) :: (store (s32))
++    G_STORE %c37(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c44(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c51(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c58(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k2(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c65(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c72(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c79(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c86(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c93(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c4(s32), %p3(p0) :: (store (s32))
++    G_STORE %c11(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c18(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c25(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c32(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c39(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c46(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c53(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c60(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k4(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c67(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k3(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c74(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c81(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c88(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c95(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c6(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c13(s32), %p4(p0) :: (store (s32))
++    G_STORE %c20(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c27(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c34(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c41(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c48(s32), %p3(p0) :: (store (s32))
++    G_STORE %c55(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c62(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c69(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k5(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c76(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c83(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c90(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c1(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c8(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c15(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c22(s32), %p5(p0) :: (store (s32))
++    G_STORE %c29(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c36(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c43(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c50(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c57(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c64(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c71(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c78(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c85(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c92(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c0(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c5(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c10(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c15(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c20(s32), %p6(p0) :: (store (s32))
++    G_STORE %c25(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c30(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c35(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c40(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c45(s32), %p5(p0) :: (store (s32))
++    G_STORE %c50(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c55(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c4(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c9(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k6(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c14(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c19(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c24(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c29(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c34(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c39(s32), %p7(p0) :: (store (s32))
++    G_STORE %c44(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c49(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c54(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c3(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c8(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c13(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c18(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c23(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c28(s32), %ptr(p0) :: (store (s32))
++    G_STORE %k7(s64), %ptr(p0) :: (store (s64))
++    G_STORE %c33(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c38(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c43(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c48(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c53(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c2(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c7(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c12(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c17(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c22(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c27(s32), %p7(p0) :: (store (s32))
++    G_STORE %c32(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c37(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c42(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c47(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c52(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c1(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c6(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c11(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c16(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c21(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c26(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c31(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c36(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c41(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c46(s32), %ptr(p0) :: (store (s32))
++    G_STORE %c51(s32), %ptr(p0) :: (store (s32))
++    G_BR %bb.1
++
++  bb.1:
++    %phi:gpr(s32) = G_PHI %sunk(s32), %bb.0
++    G_STORE %phi(s32), %ptr(p0) :: (store (s32))
++    RET_ReallyLR
++
++...
++---
++name:            same_first_user
++alignment:       4
++tracksRegLiveness: true
++body:             |
++  bb.0:
++    liveins: $x0
++
++    ; All the constants go before the same instruction. That makes the way from
++    ; them to the next checkpoint long, and the block is numbered again.
++    ; CHECK-LABEL: name: same_first_user
++    ; CHECK: liveins: $x0
++    ; CHECK-NEXT: {{  $}}
++    ; CHECK-NEXT: %ptr:_(p0) = COPY $x0
++    ; CHECK-NEXT: %c419:_(s32) = G_CONSTANT i32 419
++    ; CHECK-NEXT: %c418:_(s32) = G_CONSTANT i32 418
++    ; CHECK-NEXT: %c417:_(s32) = G_CONSTANT i32 417
++    ; CHECK-NEXT: %c416:_(s32) = G_CONSTANT i32 416
++    ; CHECK-NEXT: %c415:_(s32) = G_CONSTANT i32 415
++    ; CHECK-NEXT: %c414:_(s32) = G_CONSTANT i32 414
++    ; CHECK-NEXT: %c413:_(s32) = G_CONSTANT i32 413
++    ; CHECK-NEXT: %c412:_(s32) = G_CONSTANT i32 412
++    ; CHECK-NEXT: %c411:_(s32) = G_CONSTANT i32 411
++    ; CHECK-NEXT: %c410:_(s32) = G_CONSTANT i32 410
++    ; CHECK-NEXT: %c409:_(s32) = G_CONSTANT i32 409
++    ; CHECK-NEXT: %c408:_(s32) = G_CONSTANT i32 408
++    ; CHECK-NEXT: %c407:_(s32) = G_CONSTANT i32 407
++    ; CHECK-NEXT: %c406:_(s32) = G_CONSTANT i32 406
++    ; CHECK-NEXT: %c405:_(s32) = G_CONSTANT i32 405
++    ; CHECK-NEXT: %c404:_(s32) = G_CONSTANT i32 404
++    ; CHECK-NEXT: %c403:_(s32) = G_CONSTANT i32 403
++    ; CHECK-NEXT: %c402:_(s32) = G_CONSTANT i32 402
++    ; CHECK-NEXT: %c401:_(s32) = G_CONSTANT i32 401
++    ; CHECK-NEXT: %c400:_(s32) = G_CONSTANT i32 400
++    ; CHECK-NEXT: %c399:_(s32) = G_CONSTANT i32 399
++    ; CHECK-NEXT: %c398:_(s32) = G_CONSTANT i32 398
++    ; CHECK-NEXT: %c397:_(s32) = G_CONSTANT i32 397
++    ; CHECK-NEXT: %c396:_(s32) = G_CONSTANT i32 396
++    ; CHECK-NEXT: %c395:_(s32) = G_CONSTANT i32 395
++    ; CHECK-NEXT: %c394:_(s32) = G_CONSTANT i32 394
++    ; CHECK-NEXT: %c393:_(s32) = G_CONSTANT i32 393
++    ; CHECK-NEXT: %c392:_(s32) = G_CONSTANT i32 392
++    ; CHECK-NEXT: %c391:_(s32) = G_CONSTANT i32 391
++    ; CHECK-NEXT: %c390:_(s32) = G_CONSTANT i32 390
++    ; CHECK-NEXT: %c389:_(s32) = G_CONSTANT i32 389
++    ; CHECK-NEXT: %c388:_(s32) = G_CONSTANT i32 388
++    ; CHECK-NEXT: %c387:_(s32) = G_CONSTANT i32 387
++    ; CHECK-NEXT: %c386:_(s32) = G_CONSTANT i32 386
++    ; CHECK-NEXT: %c385:_(s32) = G_CONSTANT i32 385
++    ; CHECK-NEXT: %c384:_(s32) = G_CONSTANT i32 384
++    ; CHECK-NEXT: %c383:_(s32) = G_CONSTANT i32 383
++    ; CHECK-NEXT: %c382:_(s32) = G_CONSTANT i32 382
++    ; CHECK-NEXT: %c381:_(s32) = G_CONSTANT i32 381
++    ; CHECK-NEXT: %c380:_(s32) = G_CONSTANT i32 380
++    ; CHECK-NEXT: %c379:_(s32) = G_CONSTANT i32 379
++    ; CHECK-NEXT: %c378:_(s32) = G_CONSTANT i32 378
++    ; CHECK-NEXT: %c377:_(s32) = G_CONSTANT i32 377
++    ; CHECK-NEXT: %c376:_(s32) = G_CONSTANT i32 376
++    ; CHECK-NEXT: %c375:_(s32) = G_CONSTANT i32 375
++    ; CHECK-NEXT: %c374:_(s32) = G_CONSTANT i32 374
++    ; CHECK-NEXT: %c373:_(s32) = G_CONSTANT i32 373
++    ; CHECK-NEXT: %c372:_(s32) = G_CONSTANT i32 372
++    ; CHECK-NEXT: %c371:_(s32) = G_CONSTANT i32 371
++    ; CHECK-NEXT: %c370:_(s32) = G_CONSTANT i32 370
++    ; CHECK-NEXT: %c369:_(s32) = G_CONSTANT i32 369
++    ; CHECK-NEXT: %c368:_(s32) = G_CONSTANT i32 368
++    ; CHECK-NEXT: %c367:_(s32) = G_CONSTANT i32 367
++    ; CHECK-NEXT: %c366:_(s32) = G_CONSTANT i32 366
++    ; CHECK-NEXT: %c365:_(s32) = G_CONSTANT i32 365
++    ; CHECK-NEXT: %c364:_(s32) = G_CONSTANT i32 364
++    ; CHECK-NEXT: %c363:_(s32) = G_CONSTANT i32 363
++    ; CHECK-NEXT: %c362:_(s32) = G_CONSTANT i32 362
++    ; CHECK-NEXT: %c361:_(s32) = G_CONSTANT i32 361
++    ; CHECK-NEXT: %c360:_(s32) = G_CONSTANT i32 360
++    ; CHECK-NEXT: %c359:_(s32) = G_CONSTANT i32 359
++    ; CHECK-NEXT: %c358:_(s32) = G_CONSTANT i32 358
++    ; CHECK-NEXT: %c357:_(s32) = G_CONSTANT i32 357
++    ; CHECK-NEXT: %c356:_(s32) = G_CONSTANT i32 356
++    ; CHECK-NEXT: %c355:_(s32) = G_CONSTANT i32 355
++    ; CHECK-NEXT: %c354:_(s32) = G_CONSTANT i32 354
++    ; CHECK-NEXT: %c353:_(s32) = G_CONSTANT i32 353
++    ; CHECK-NEXT: %c352:_(s32) = G_CONSTANT i32 352
++    ; CHECK-NEXT: %c351:_(s32) = G_CONSTANT i32 351
++    ; CHECK-NEXT: %c350:_(s32) = G_CONSTANT i32 350
++    ; CHECK-NEXT: %c349:_(s32) = G_CONSTANT i32 349
++    ; CHECK-NEXT: %c348:_(s32) = G_CONSTANT i32 348
++    ; CHECK-NEXT: %c347:_(s32) = G_CONSTANT i32 347
++    ; CHECK-NEXT: %c346:_(s32) = G_CONSTANT i32 346
++    ; CHECK-NEXT: %c345:_(s32) = G_CONSTANT i32 345
++    ; CHECK-NEXT: %c344:_(s32) = G_CONSTANT i32 344
++    ; CHECK-NEXT: %c343:_(s32) = G_CONSTANT i32 343
++    ; CHECK-NEXT: %c342:_(s32) = G_CONSTANT i32 342
++    ; CHECK-NEXT: %c341:_(s32) = G_CONSTANT i32 341
++    ; CHECK-NEXT: %c340:_(s32) = G_CONSTANT i32 340
++    ; CHECK-NEXT: %c339:_(s32) = G_CONSTANT i32 339
++    ; CHECK-NEXT: %c338:_(s32) = G_CONSTANT i32 338
++    ; CHECK-NEXT: %c337:_(s32) = G_CONSTANT i32 337
++    ; CHECK-NEXT: %c336:_(s32) = G_CONSTANT i32 336
++    ; CHECK-NEXT: %c335:_(s32) = G_CONSTANT i32 335
++    ; CHECK-NEXT: %c334:_(s32) = G_CONSTANT i32 334
++    ; CHECK-NEXT: %c333:_(s32) = G_CONSTANT i32 333
++    ; CHECK-NEXT: %c332:_(s32) = G_CONSTANT i32 332
++    ; CHECK-NEXT: %c331:_(s32) = G_CONSTANT i32 331
++    ; CHECK-NEXT: %c330:_(s32) = G_CONSTANT i32 330
++    ; CHECK-NEXT: %c329:_(s32) = G_CONSTANT i32 329
++    ; CHECK-NEXT: %c328:_(s32) = G_CONSTANT i32 328
++    ; CHECK-NEXT: %c327:_(s32) = G_CONSTANT i32 327
++    ; CHECK-NEXT: %c326:_(s32) = G_CONSTANT i32 326
++    ; CHECK-NEXT: %c325:_(s32) = G_CONSTANT i32 325
++    ; CHECK-NEXT: %c324:_(s32) = G_CONSTANT i32 324
++    ; CHECK-NEXT: %c323:_(s32) = G_CONSTANT i32 323
++    ; CHECK-NEXT: %c322:_(s32) = G_CONSTANT i32 322
++    ; CHECK-NEXT: %c321:_(s32) = G_CONSTANT i32 321
++    ; CHECK-NEXT: %c320:_(s32) = G_CONSTANT i32 320
++    ; CHECK-NEXT: %c319:_(s32) = G_CONSTANT i32 319
++    ; CHECK-NEXT: %c318:_(s32) = G_CONSTANT i32 318
++    ; CHECK-NEXT: %c317:_(s32) = G_CONSTANT i32 317
++    ; CHECK-NEXT: %c316:_(s32) = G_CONSTANT i32 316
++    ; CHECK-NEXT: %c315:_(s32) = G_CONSTANT i32 315
++    ; CHECK-NEXT: %c314:_(s32) = G_CONSTANT i32 314
++    ; CHECK-NEXT: %c313:_(s32) = G_CONSTANT i32 313
++    ; CHECK-NEXT: %c312:_(s32) = G_CONSTANT i32 312
++    ; CHECK-NEXT: %c311:_(s32) = G_CONSTANT i32 311
++    ; CHECK-NEXT: %c310:_(s32) = G_CONSTANT i32 310
++    ; CHECK-NEXT: %c309:_(s32) = G_CONSTANT i32 309
++    ; CHECK-NEXT: %c308:_(s32) = G_CONSTANT i32 308
++    ; CHECK-NEXT: %c307:_(s32) = G_CONSTANT i32 307
++    ; CHECK-NEXT: %c306:_(s32) = G_CONSTANT i32 306
++    ; CHECK-NEXT: %c305:_(s32) = G_CONSTANT i32 305
++    ; CHECK-NEXT: %c304:_(s32) = G_CONSTANT i32 304
++    ; CHECK-NEXT: %c303:_(s32) = G_CONSTANT i32 303
++    ; CHECK-NEXT: %c302:_(s32) = G_CONSTANT i32 302
++    ; CHECK-NEXT: %c301:_(s32) = G_CONSTANT i32 301
++    ; CHECK-NEXT: %c300:_(s32) = G_CONSTANT i32 300
++    ; CHECK-NEXT: %c299:_(s32) = G_CONSTANT i32 299
++    ; CHECK-NEXT: %c298:_(s32) = G_CONSTANT i32 298
++    ; CHECK-NEXT: %c297:_(s32) = G_CONSTANT i32 297
++    ; CHECK-NEXT: %c296:_(s32) = G_CONSTANT i32 296
++    ; CHECK-NEXT: %c295:_(s32) = G_CONSTANT i32 295
++    ; CHECK-NEXT: %c294:_(s32) = G_CONSTANT i32 294
++    ; CHECK-NEXT: %c293:_(s32) = G_CONSTANT i32 293
++    ; CHECK-NEXT: %c292:_(s32) = G_CONSTANT i32 292
++    ; CHECK-NEXT: %c291:_(s32) = G_CONSTANT i32 291
++    ; CHECK-NEXT: %c290:_(s32) = G_CONSTANT i32 290
++    ; CHECK-NEXT: %c289:_(s32) = G_CONSTANT i32 289
++    ; CHECK-NEXT: %c288:_(s32) = G_CONSTANT i32 288
++    ; CHECK-NEXT: %c287:_(s32) = G_CONSTANT i32 287
++    ; CHECK-NEXT: %c286:_(s32) = G_CONSTANT i32 286
++    ; CHECK-NEXT: %c285:_(s32) = G_CONSTANT i32 285
++    ; CHECK-NEXT: %c284:_(s32) = G_CONSTANT i32 284
++    ; CHECK-NEXT: %c283:_(s32) = G_CONSTANT i32 283
++    ; CHECK-NEXT: %c282:_(s32) = G_CONSTANT i32 282
++    ; CHECK-NEXT: %c281:_(s32) = G_CONSTANT i32 281
++    ; CHECK-NEXT: %c280:_(s32) = G_CONSTANT i32 280
++    ; CHECK-NEXT: %c279:_(s32) = G_CONSTANT i32 279
++    ; CHECK-NEXT: %c278:_(s32) = G_CONSTANT i32 278
++    ; CHECK-NEXT: %c277:_(s32) = G_CONSTANT i32 277
++    ; CHECK-NEXT: %c276:_(s32) = G_CONSTANT i32 276
++    ; CHECK-NEXT: %c275:_(s32) = G_CONSTANT i32 275
++    ; CHECK-NEXT: %c274:_(s32) = G_CONSTANT i32 274
++    ; CHECK-NEXT: %c273:_(s32) = G_CONSTANT i32 273
++    ; CHECK-NEXT: %c272:_(s32) = G_CONSTANT i32 272
++    ; CHECK-NEXT: %c271:_(s32) = G_CONSTANT i32 271
++    ; CHECK-NEXT: %c270:_(s32) = G_CONSTANT i32 270
++    ; CHECK-NEXT: %c269:_(s32) = G_CONSTANT i32 269
++    ; CHECK-NEXT: %c268:_(s32) = G_CONSTANT i32 268
++    ; CHECK-NEXT: %c267:_(s32) = G_CONSTANT i32 267
++    ; CHECK-NEXT: %c266:_(s32) = G_CONSTANT i32 266
++    ; CHECK-NEXT: %c265:_(s32) = G_CONSTANT i32 265
++    ; CHECK-NEXT: %c264:_(s32) = G_CONSTANT i32 264
++    ; CHECK-NEXT: %c263:_(s32) = G_CONSTANT i32 263
++    ; CHECK-NEXT: %c262:_(s32) = G_CONSTANT i32 262
++    ; CHECK-NEXT: %c261:_(s32) = G_CONSTANT i32 261
++    ; CHECK-NEXT: %c260:_(s32) = G_CONSTANT i32 260
++    ; CHECK-NEXT: %c259:_(s32) = G_CONSTANT i32 259
++    ; CHECK-NEXT: %c258:_(s32) = G_CONSTANT i32 258
++    ; CHECK-NEXT: %c257:_(s32) = G_CONSTANT i32 257
++    ; CHECK-NEXT: %c256:_(s32) = G_CONSTANT i32 256
++    ; CHECK-NEXT: %c255:_(s32) = G_CONSTANT i32 255
++    ; CHECK-NEXT: %c254:_(s32) = G_CONSTANT i32 254
++    ; CHECK-NEXT: %c253:_(s32) = G_CONSTANT i32 253
++    ; CHECK-NEXT: %c252:_(s32) = G_CONSTANT i32 252
++    ; CHECK-NEXT: %c251:_(s32) = G_CONSTANT i32 251
++    ; CHECK-NEXT: %c250:_(s32) = G_CONSTANT i32 250
++    ; CHECK-NEXT: %c249:_(s32) = G_CONSTANT i32 249
++    ; CHECK-NEXT: %c248:_(s32) = G_CONSTANT i32 248
++    ; CHECK-NEXT: %c247:_(s32) = G_CONSTANT i32 247
++    ; CHECK-NEXT: %c246:_(s32) = G_CONSTANT i32 246
++    ; CHECK-NEXT: %c245:_(s32) = G_CONSTANT i32 245
++    ; CHECK-NEXT: %c244:_(s32) = G_CONSTANT i32 244
++    ; CHECK-NEXT: %c243:_(s32) = G_CONSTANT i32 243
++    ; CHECK-NEXT: %c242:_(s32) = G_CONSTANT i32 242
++    ; CHECK-NEXT: %c241:_(s32) = G_CONSTANT i32 241
++    ; CHECK-NEXT: %c240:_(s32) = G_CONSTANT i32 240
++    ; CHECK-NEXT: %c239:_(s32) = G_CONSTANT i32 239
++    ; CHECK-NEXT: %c238:_(s32) = G_CONSTANT i32 238
++    ; CHECK-NEXT: %c237:_(s32) = G_CONSTANT i32 237
++    ; CHECK-NEXT: %c236:_(s32) = G_CONSTANT i32 236
++    ; CHECK-NEXT: %c235:_(s32) = G_CONSTANT i32 235
++    ; CHECK-NEXT: %c234:_(s32) = G_CONSTANT i32 234
++    ; CHECK-NEXT: %c233:_(s32) = G_CONSTANT i32 233
++    ; CHECK-NEXT: %c232:_(s32) = G_CONSTANT i32 232
++    ; CHECK-NEXT: %c231:_(s32) = G_CONSTANT i32 231
++    ; CHECK-NEXT: %c230:_(s32) = G_CONSTANT i32 230
++    ; CHECK-NEXT: %c229:_(s32) = G_CONSTANT i32 229
++    ; CHECK-NEXT: %c228:_(s32) = G_CONSTANT i32 228
++    ; CHECK-NEXT: %c227:_(s32) = G_CONSTANT i32 227
++    ; CHECK-NEXT: %c226:_(s32) = G_CONSTANT i32 226
++    ; CHECK-NEXT: %c225:_(s32) = G_CONSTANT i32 225
++    ; CHECK-NEXT: %c224:_(s32) = G_CONSTANT i32 224
++    ; CHECK-NEXT: %c223:_(s32) = G_CONSTANT i32 223
++    ; CHECK-NEXT: %c222:_(s32) = G_CONSTANT i32 222
++    ; CHECK-NEXT: %c221:_(s32) = G_CONSTANT i32 221
++    ; CHECK-NEXT: %c220:_(s32) = G_CONSTANT i32 220
++    ; CHECK-NEXT: %c219:_(s32) = G_CONSTANT i32 219
++    ; CHECK-NEXT: %c218:_(s32) = G_CONSTANT i32 218
++    ; CHECK-NEXT: %c217:_(s32) = G_CONSTANT i32 217
++    ; CHECK-NEXT: %c216:_(s32) = G_CONSTANT i32 216
++    ; CHECK-NEXT: %c215:_(s32) = G_CONSTANT i32 215
++    ; CHECK-NEXT: %c214:_(s32) = G_CONSTANT i32 214
++    ; CHECK-NEXT: %c213:_(s32) = G_CONSTANT i32 213
++    ; CHECK-NEXT: %c212:_(s32) = G_CONSTANT i32 212
++    ; CHECK-NEXT: %c211:_(s32) = G_CONSTANT i32 211
++    ; CHECK-NEXT: %c210:_(s32) = G_CONSTANT i32 210
++    ; CHECK-NEXT: %c209:_(s32) = G_CONSTANT i32 209
++    ; CHECK-NEXT: %c208:_(s32) = G_CONSTANT i32 208
++    ; CHECK-NEXT: %c207:_(s32) = G_CONSTANT i32 207
++    ; CHECK-NEXT: %c206:_(s32) = G_CONSTANT i32 206
++    ; CHECK-NEXT: %c205:_(s32) = G_CONSTANT i32 205
++    ; CHECK-NEXT: %c204:_(s32) = G_CONSTANT i32 204
++    ; CHECK-NEXT: %c203:_(s32) = G_CONSTANT i32 203
++    ; CHECK-NEXT: %c202:_(s32) = G_CONSTANT i32 202
++    ; CHECK-NEXT: %c201:_(s32) = G_CONSTANT i32 201
++    ; CHECK-NEXT: %c200:_(s32) = G_CONSTANT i32 200
++    ; CHECK-NEXT: %c199:_(s32) = G_CONSTANT i32 199
++    ; CHECK-NEXT: %c198:_(s32) = G_CONSTANT i32 198
++    ; CHECK-NEXT: %c197:_(s32) = G_CONSTANT i32 197
++    ; CHECK-NEXT: %c196:_(s32) = G_CONSTANT i32 196
++    ; CHECK-NEXT: %c195:_(s32) = G_CONSTANT i32 195
++    ; CHECK-NEXT: %c194:_(s32) = G_CONSTANT i32 194
++    ; CHECK-NEXT: %c193:_(s32) = G_CONSTANT i32 193
++    ; CHECK-NEXT: %c192:_(s32) = G_CONSTANT i32 192
++    ; CHECK-NEXT: %c191:_(s32) = G_CONSTANT i32 191
++    ; CHECK-NEXT: %c190:_(s32) = G_CONSTANT i32 190
++    ; CHECK-NEXT: %c189:_(s32) = G_CONSTANT i32 189
++    ; CHECK-NEXT: %c188:_(s32) = G_CONSTANT i32 188
++    ; CHECK-NEXT: %c187:_(s32) = G_CONSTANT i32 187
++    ; CHECK-NEXT: %c186:_(s32) = G_CONSTANT i32 186
++    ; CHECK-NEXT: %c185:_(s32) = G_CONSTANT i32 185
++    ; CHECK-NEXT: %c184:_(s32) = G_CONSTANT i32 184
++    ; CHECK-NEXT: %c183:_(s32) = G_CONSTANT i32 183
++    ; CHECK-NEXT: %c182:_(s32) = G_CONSTANT i32 182
++    ; CHECK-NEXT: %c181:_(s32) = G_CONSTANT i32 181
++    ; CHECK-NEXT: %c180:_(s32) = G_CONSTANT i32 180
++    ; CHECK-NEXT: %c179:_(s32) = G_CONSTANT i32 179
++    ; CHECK-NEXT: %c178:_(s32) = G_CONSTANT i32 178
++    ; CHECK-NEXT: %c177:_(s32) = G_CONSTANT i32 177
++    ; CHECK-NEXT: %c176:_(s32) = G_CONSTANT i32 176
++    ; CHECK-NEXT: %c175:_(s32) = G_CONSTANT i32 175
++    ; CHECK-NEXT: %c174:_(s32) = G_CONSTANT i32 174
++    ; CHECK-NEXT: %c173:_(s32) = G_CONSTANT i32 173
++    ; CHECK-NEXT: %c172:_(s32) = G_CONSTANT i32 172
++    ; CHECK-NEXT: %c171:_(s32) = G_CONSTANT i32 171
++    ; CHECK-NEXT: %c170:_(s32) = G_CONSTANT i32 170
++    ; CHECK-NEXT: %c169:_(s32) = G_CONSTANT i32 169
++    ; CHECK-NEXT: %c168:_(s32) = G_CONSTANT i32 168
++    ; CHECK-NEXT: %c167:_(s32) = G_CONSTANT i32 167
++    ; CHECK-NEXT: %c166:_(s32) = G_CONSTANT i32 166
++    ; CHECK-NEXT: %c165:_(s32) = G_CONSTANT i32 165
++    ; CHECK-NEXT: %c164:_(s32) = G_CONSTANT i32 164
++    ; CHECK-NEXT: %c163:_(s32) = G_CONSTANT i32 163
++    ; CHECK-NEXT: %c162:_(s32) = G_CONSTANT i32 162
++    ; CHECK-NEXT: %c161:_(s32) = G_CONSTANT i32 161
++    ; CHECK-NEXT: %c160:_(s32) = G_CONSTANT i32 160
++    ; CHECK-NEXT: %c159:_(s32) = G_CONSTANT i32 159
++    ; CHECK-NEXT: %c158:_(s32) = G_CONSTANT i32 158
++    ; CHECK-NEXT: %c157:_(s32) = G_CONSTANT i32 157
++    ; CHECK-NEXT: %c156:_(s32) = G_CONSTANT i32 156
++    ; CHECK-NEXT: %c155:_(s32) = G_CONSTANT i32 155
++    ; CHECK-NEXT: %c154:_(s32) = G_CONSTANT i32 154
++    ; CHECK-NEXT: %c153:_(s32) = G_CONSTANT i32 153
++    ; CHECK-NEXT: %c152:_(s32) = G_CONSTANT i32 152
++    ; CHECK-NEXT: %c151:_(s32) = G_CONSTANT i32 151
++    ; CHECK-NEXT: %c150:_(s32) = G_CONSTANT i32 150
++    ; CHECK-NEXT: %c149:_(s32) = G_CONSTANT i32 149
++    ; CHECK-NEXT: %c148:_(s32) = G_CONSTANT i32 148
++    ; CHECK-NEXT: %c147:_(s32) = G_CONSTANT i32 147
++    ; CHECK-NEXT: %c146:_(s32) = G_CONSTANT i32 146
++    ; CHECK-NEXT: %c145:_(s32) = G_CONSTANT i32 145
++    ; CHECK-NEXT: %c144:_(s32) = G_CONSTANT i32 144
++    ; CHECK-NEXT: %c143:_(s32) = G_CONSTANT i32 143
++    ; CHECK-NEXT: %c142:_(s32) = G_CONSTANT i32 142
++    ; CHECK-NEXT: %c141:_(s32) = G_CONSTANT i32 141
++    ; CHECK-NEXT: %c140:_(s32) = G_CONSTANT i32 140
++    ; CHECK-NEXT: %c139:_(s32) = G_CONSTANT i32 139
++    ; CHECK-NEXT: %c138:_(s32) = G_CONSTANT i32 138
++    ; CHECK-NEXT: %c137:_(s32) = G_CONSTANT i32 137
++    ; CHECK-NEXT: %c136:_(s32) = G_CONSTANT i32 136
++    ; CHECK-NEXT: %c135:_(s32) = G_CONSTANT i32 135
++    ; CHECK-NEXT: %c134:_(s32) = G_CONSTANT i32 134
++    ; CHECK-NEXT: %c133:_(s32) = G_CONSTANT i32 133
++    ; CHECK-NEXT: %c132:_(s32) = G_CONSTANT i32 132
++    ; CHECK-NEXT: %c131:_(s32) = G_CONSTANT i32 131
++    ; CHECK-NEXT: %c130:_(s32) = G_CONSTANT i32 130
++    ; CHECK-NEXT: %c129:_(s32) = G_CONSTANT i32 129
++    ; CHECK-NEXT: %c128:_(s32) = G_CONSTANT i32 128
++    ; CHECK-NEXT: %c127:_(s32) = G_CONSTANT i32 127
++    ; CHECK-NEXT: %c126:_(s32) = G_CONSTANT i32 126
++    ; CHECK-NEXT: %c125:_(s32) = G_CONSTANT i32 125
++    ; CHECK-NEXT: %c124:_(s32) = G_CONSTANT i32 124
++    ; CHECK-NEXT: %c123:_(s32) = G_CONSTANT i32 123
++    ; CHECK-NEXT: %c122:_(s32) = G_CONSTANT i32 122
++    ; CHECK-NEXT: %c121:_(s32) = G_CONSTANT i32 121
++    ; CHECK-NEXT: %c120:_(s32) = G_CONSTANT i32 120
++    ; CHECK-NEXT: %c119:_(s32) = G_CONSTANT i32 119
++    ; CHECK-NEXT: %c118:_(s32) = G_CONSTANT i32 118
++    ; CHECK-NEXT: %c117:_(s32) = G_CONSTANT i32 117
++    ; CHECK-NEXT: %c116:_(s32) = G_CONSTANT i32 116
++    ; CHECK-NEXT: %c115:_(s32) = G_CONSTANT i32 115
++    ; CHECK-NEXT: %c114:_(s32) = G_CONSTANT i32 114
++    ; CHECK-NEXT: %c113:_(s32) = G_CONSTANT i32 113
++    ; CHECK-NEXT: %c112:_(s32) = G_CONSTANT i32 112
++    ; CHECK-NEXT: %c111:_(s32) = G_CONSTANT i32 111
++    ; CHECK-NEXT: %c110:_(s32) = G_CONSTANT i32 110
++    ; CHECK-NEXT: %c109:_(s32) = G_CONSTANT i32 109
++    ; CHECK-NEXT: %c108:_(s32) = G_CONSTANT i32 108
++    ; CHECK-NEXT: %c107:_(s32) = G_CONSTANT i32 107
++    ; CHECK-NEXT: %c106:_(s32) = G_CONSTANT i32 106
++    ; CHECK-NEXT: %c105:_(s32) = G_CONSTANT i32 105
++    ; CHECK-NEXT: %c104:_(s32) = G_CONSTANT i32 104
++    ; CHECK-NEXT: %c103:_(s32) = G_CONSTANT i32 103
++    ; CHECK-NEXT: %c102:_(s32) = G_CONSTANT i32 102
++    ; CHECK-NEXT: %c101:_(s32) = G_CONSTANT i32 101
++    ; CHECK-NEXT: %c100:_(s32) = G_CONSTANT i32 100
++    ; CHECK-NEXT: %c99:_(s32) = G_CONSTANT i32 99
++    ; CHECK-NEXT: %c98:_(s32) = G_CONSTANT i32 98
++    ; CHECK-NEXT: %c97:_(s32) = G_CONSTANT i32 97
++    ; CHECK-NEXT: %c96:_(s32) = G_CONSTANT i32 96
++    ; CHECK-NEXT: %c95:_(s32) = G_CONSTANT i32 95
++    ; CHECK-NEXT: %c94:_(s32) = G_CONSTANT i32 94
++    ; CHECK-NEXT: %c93:_(s32) = G_CONSTANT i32 93
++    ; CHECK-NEXT: %c92:_(s32) = G_CONSTANT i32 92
++    ; CHECK-NEXT: %c91:_(s32) = G_CONSTANT i32 91
++    ; CHECK-NEXT: %c90:_(s32) = G_CONSTANT i32 90
++    ; CHECK-NEXT: %c89:_(s32) = G_CONSTANT i32 89
++    ; CHECK-NEXT: %c88:_(s32) = G_CONSTANT i32 88
++    ; CHECK-NEXT: %c87:_(s32) = G_CONSTANT i32 87
++    ; CHECK-NEXT: %c86:_(s32) = G_CONSTANT i32 86
++    ; CHECK-NEXT: %c85:_(s32) = G_CONSTANT i32 85
++    ; CHECK-NEXT: %c84:_(s32) = G_CONSTANT i32 84
++    ; CHECK-NEXT: %c83:_(s32) = G_CONSTANT i32 83
++    ; CHECK-NEXT: %c82:_(s32) = G_CONSTANT i32 82
++    ; CHECK-NEXT: %c81:_(s32) = G_CONSTANT i32 81
++    ; CHECK-NEXT: %c80:_(s32) = G_CONSTANT i32 80
++    ; CHECK-NEXT: %c79:_(s32) = G_CONSTANT i32 79
++    ; CHECK-NEXT: %c78:_(s32) = G_CONSTANT i32 78
++    ; CHECK-NEXT: %c77:_(s32) = G_CONSTANT i32 77
++    ; CHECK-NEXT: %c76:_(s32) = G_CONSTANT i32 76
++    ; CHECK-NEXT: %c75:_(s32) = G_CONSTANT i32 75
++    ; CHECK-NEXT: %c74:_(s32) = G_CONSTANT i32 74
++    ; CHECK-NEXT: %c73:_(s32) = G_CONSTANT i32 73
++    ; CHECK-NEXT: %c72:_(s32) = G_CONSTANT i32 72
++    ; CHECK-NEXT: %c71:_(s32) = G_CONSTANT i32 71
++    ; CHECK-NEXT: %c70:_(s32) = G_CONSTANT i32 70
++    ; CHECK-NEXT: %c69:_(s32) = G_CONSTANT i32 69
++    ; CHECK-NEXT: %c68:_(s32) = G_CONSTANT i32 68
++    ; CHECK-NEXT: %c67:_(s32) = G_CONSTANT i32 67
++    ; CHECK-NEXT: %c66:_(s32) = G_CONSTANT i32 66
++    ; CHECK-NEXT: %c65:_(s32) = G_CONSTANT i32 65
++    ; CHECK-NEXT: %c64:_(s32) = G_CONSTANT i32 64
++    ; CHECK-NEXT: %c63:_(s32) = G_CONSTANT i32 63
++    ; CHECK-NEXT: %c62:_(s32) = G_CONSTANT i32 62
++    ; CHECK-NEXT: %c61:_(s32) = G_CONSTANT i32 61
++    ; CHECK-NEXT: %c60:_(s32) = G_CONSTANT i32 60
++    ; CHECK-NEXT: %c59:_(s32) = G_CONSTANT i32 59
++    ; CHECK-NEXT: %c58:_(s32) = G_CONSTANT i32 58
++    ; CHECK-NEXT: %c57:_(s32) = G_CONSTANT i32 57
++    ; CHECK-NEXT: %c56:_(s32) = G_CONSTANT i32 56
++    ; CHECK-NEXT: %c55:_(s32) = G_CONSTANT i32 55
++    ; CHECK-NEXT: %c54:_(s32) = G_CONSTANT i32 54
++    ; CHECK-NEXT: %c53:_(s32) = G_CONSTANT i32 53
++    ; CHECK-NEXT: %c52:_(s32) = G_CONSTANT i32 52
++    ; CHECK-NEXT: %c51:_(s32) = G_CONSTANT i32 51
++    ; CHECK-NEXT: %c50:_(s32) = G_CONSTANT i32 50
++    ; CHECK-NEXT: %c49:_(s32) = G_CONSTANT i32 49
++    ; CHECK-NEXT: %c48:_(s32) = G_CONSTANT i32 48
++    ; CHECK-NEXT: %c47:_(s32) = G_CONSTANT i32 47
++    ; CHECK-NEXT: %c46:_(s32) = G_CONSTANT i32 46
++    ; CHECK-NEXT: %c45:_(s32) = G_CONSTANT i32 45
++    ; CHECK-NEXT: %c44:_(s32) = G_CONSTANT i32 44
++    ; CHECK-NEXT: %c43:_(s32) = G_CONSTANT i32 43
++    ; CHECK-NEXT: %c42:_(s32) = G_CONSTANT i32 42
++    ; CHECK-NEXT: %c41:_(s32) = G_CONSTANT i32 41
++    ; CHECK-NEXT: %c40:_(s32) = G_CONSTANT i32 40
++    ; CHECK-NEXT: %c39:_(s32) = G_CONSTANT i32 39
++    ; CHECK-NEXT: %c38:_(s32) = G_CONSTANT i32 38
++    ; CHECK-NEXT: %c37:_(s32) = G_CONSTANT i32 37
++    ; CHECK-NEXT: %c36:_(s32) = G_CONSTANT i32 36
++    ; CHECK-NEXT: %c35:_(s32) = G_CONSTANT i32 35
++    ; CHECK-NEXT: %c34:_(s32) = G_CONSTANT i32 34
++    ; CHECK-NEXT: %c33:_(s32) = G_CONSTANT i32 33
++    ; CHECK-NEXT: %c32:_(s32) = G_CONSTANT i32 32
++    ; CHECK-NEXT: %c31:_(s32) = G_CONSTANT i32 31
++    ; CHECK-NEXT: %c30:_(s32) = G_CONSTANT i32 30
++    ; CHECK-NEXT: %c29:_(s32) = G_CONSTANT i32 29
++    ; CHECK-NEXT: %c28:_(s32) = G_CONSTANT i32 28
++    ; CHECK-NEXT: %c27:_(s32) = G_CONSTANT i32 27
++    ; CHECK-NEXT: %c26:_(s32) = G_CONSTANT i32 26
++    ; CHECK-NEXT: %c25:_(s32) = G_CONSTANT i32 25
++    ; CHECK-NEXT: %c24:_(s32) = G_CONSTANT i32 24
++    ; CHECK-NEXT: %c23:_(s32) = G_CONSTANT i32 23
++    ; CHECK-NEXT: %c22:_(s32) = G_CONSTANT i32 22
++    ; CHECK-NEXT: %c21:_(s32) = G_CONSTANT i32 21
++    ; CHECK-NEXT: %c20:_(s32) = G_CONSTANT i32 20
++    ; CHECK-NEXT: %c19:_(s32) = G_CONSTANT i32 19
++    ; CHECK-NEXT: %c18:_(s32) = G_CONSTANT i32 18
++    ; CHECK-NEXT: %c17:_(s32) = G_CONSTANT i32 17
++    ; CHECK-NEXT: %c16:_(s32) = G_CONSTANT i32 16
++    ; CHECK-NEXT: %c15:_(s32) = G_CONSTANT i32 15
++    ; CHECK-NEXT: %c14:_(s32) = G_CONSTANT i32 14
++    ; CHECK-NEXT: %c13:_(s32) = G_CONSTANT i32 13
++    ; CHECK-NEXT: %c12:_(s32) = G_CONSTANT i32 12
++    ; CHECK-NEXT: %c11:_(s32) = G_CONSTANT i32 11
++    ; CHECK-NEXT: %c10:_(s32) = G_CONSTANT i32 10
++    ; CHECK-NEXT: %c9:_(s32) = G_CONSTANT i32 9
++    ; CHECK-NEXT: %c8:_(s32) = G_CONSTANT i32 8
++    ; CHECK-NEXT: %c7:_(s32) = G_CONSTANT i32 7
++    ; CHECK-NEXT: %c6:_(s32) = G_CONSTANT i32 6
++    ; CHECK-NEXT: %c5:_(s32) = G_CONSTANT i32 5
++    ; CHECK-NEXT: %c4:_(s32) = G_CONSTANT i32 4
++    ; CHECK-NEXT: %c3:_(s32) = G_CONSTANT i32 3
++    ; CHECK-NEXT: %c2:_(s32) = G_CONSTANT i32 2
++    ; CHECK-NEXT: %c1:_(s32) = G_CONSTANT i32 1
++    ; CHECK-NEXT: %c0:_(s32) = G_CONSTANT i32 0
++    ; CHECK-NEXT: %v0:_(<420 x s32>) = G_BUILD_VECTOR %c0(s32), %c1(s32), %c2(s32), %c3(s32), %c4(s32), %c5(s32), %c6(s32), %c7(s32), %c8(s32), %c9(s32), %c10(s32), %c11(s32), %c12(s32), %c13(s32), %c14(s32), %c15(s32), %c16(s32), %c17(s32), %c18(s32), %c19(s32), %c20(s32), %c21(s32), %c22(s32), %c23(s32), %c24(s32), %c25(s32), %c26(s32), %c27(s32), %c28(s32), %c29(s32), %c30(s32), %c31(s32), %c32(s32), %c33(s32), %c34(s32), %c35(s32), %c36(s32), %c37(s32), %c38(s32), %c39(s32), %c40(s32), %c41(s32), %c42(s32), %c43(s32), %c44(s32), %c45(s32), %c46(s32), %c47(s32), %c48(s32), %c49(s32), %c50(s32), %c51(s32), %c52(s32), %c53(s32), %c54(s32), %c55(s32), %c56(s32), %c57(s32), %c58(s32), %c59(s32), %c60(s32), %c61(s32), %c62(s32), %c63(s32), %c64(s32), %c65(s32), %c66(s32), %c67(s32), %c68(s32), %c69(s32), %c70(s32), %c71(s32), %c72(s32), %c73(s32), %c74(s32), %c75(s32), %c76(s32), %c77(s32), %c78(s32), %c79(s32), %c80(s32), %c81(s32), %c82(s32), %c83(s32), %c84(s32), %c85(s32), %c86(s32), %c87(s32), %c88(s32), %c89(s32), %c90(s32), %c91(s32), %c92(s32), %c93(s32), %c94(s32), %c95(s32), %c96(s32), %c97(s32), %c98(s32), %c99(s32), %c100(s32), %c101(s32), %c102(s32), %c103(s32), %c104(s32), %c105(s32), %c106(s32), %c107(s32), %c108(s32), %c109(s32), %c110(s32), %c111(s32), %c112(s32), %c113(s32), %c114(s32), %c115(s32), %c116(s32), %c117(s32), %c118(s32), %c119(s32), %c120(s32), %c121(s32), %c122(s32), %c123(s32), %c124(s32), %c125(s32), %c126(s32), %c127(s32), %c128(s32), %c129(s32), %c130(s32), %c131(s32), %c132(s32), %c133(s32), %c134(s32), %c135(s32), %c136(s32), %c137(s32), %c138(s32), %c139(s32), %c140(s32), %c141(s32), %c142(s32), %c143(s32), %c144(s32), %c145(s32), %c146(s32), %c147(s32), %c148(s32), %c149(s32), %c150(s32), %c151(s32), %c152(s32), %c153(s32), %c154(s32), %c155(s32), %c156(s32), %c157(s32), %c158(s32), %c159(s32), %c160(s32), %c161(s32), %c162(s32), %c163(s32), %c164(s32), %c165(s32), %c166(s32), %c167(s32), %c168(s32), %c169(s32), %c170(s32), %c171(s32), %c172(s32), %c173(s32), %c174(s32), %c175(s32), %c176(s32), %c177(s32), %c178(s32), %c179(s32), %c180(s32), %c181(s32), %c182(s32), %c183(s32), %c184(s32), %c185(s32), %c186(s32), %c187(s32), %c188(s32), %c189(s32), %c190(s32), %c191(s32), %c192(s32), %c193(s32), %c194(s32), %c195(s32), %c196(s32), %c197(s32), %c198(s32), %c199(s32), %c200(s32), %c201(s32), %c202(s32), %c203(s32), %c204(s32), %c205(s32), %c206(s32), %c207(s32), %c208(s32), %c209(s32), %c210(s32), %c211(s32), %c212(s32), %c213(s32), %c214(s32), %c215(s32), %c216(s32), %c217(s32), %c218(s32), %c219(s32), %c220(s32), %c221(s32), %c222(s32), %c223(s32), %c224(s32), %c225(s32), %c226(s32), %c227(s32), %c228(s32), %c229(s32), %c230(s32), %c231(s32), %c232(s32), %c233(s32), %c234(s32), %c235(s32), %c236(s32), %c237(s32), %c238(s32), %c239(s32), %c240(s32), %c241(s32), %c242(s32), %c243(s32), %c244(s32), %c245(s32), %c246(s32), %c247(s32), %c248(s32), %c249(s32), %c250(s32), %c251(s32), %c252(s32), %c253(s32), %c254(s32), %c255(s32), %c256(s32), %c257(s32), %c258(s32), %c259(s32), %c260(s32), %c261(s32), %c262(s32), %c263(s32), %c264(s32), %c265(s32), %c266(s32), %c267(s32), %c268(s32), %c269(s32), %c270(s32), %c271(s32), %c272(s32), %c273(s32), %c274(s32), %c275(s32), %c276(s32), %c277(s32), %c278(s32), %c279(s32), %c280(s32), %c281(s32), %c282(s32), %c283(s32), %c284(s32), %c285(s32), %c286(s32), %c287(s32), %c288(s32), %c289(s32), %c290(s32), %c291(s32), %c292(s32), %c293(s32), %c294(s32), %c295(s32), %c296(s32), %c297(s32), %c298(s32), %c299(s32), %c300(s32), %c301(s32), %c302(s32), %c303(s32), %c304(s32), %c305(s32), %c306(s32), %c307(s32), %c308(s32), %c309(s32), %c310(s32), %c311(s32), %c312(s32), %c313(s32), %c314(s32), %c315(s32), %c316(s32), %c317(s32), %c318(s32), %c319(s32), %c320(s32), %c321(s32), %c322(s32), %c323(s32), %c324(s32), %c325(s32), %c326(s32), %c327(s32), %c328(s32), %c329(s32), %c330(s32), %c331(s32), %c332(s32), %c333(s32), %c334(s32), %c335(s32), %c336(s32), %c337(s32), %c338(s32), %c339(s32), %c340(s32), %c341(s32), %c342(s32), %c343(s32), %c344(s32), %c345(s32), %c346(s32), %c347(s32), %c348(s32), %c349(s32), %c350(s32), %c351(s32), %c352(s32), %c353(s32), %c354(s32), %c355(s32), %c356(s32), %c357(s32), %c358(s32), %c359(s32), %c360(s32), %c361(s32), %c362(s32), %c363(s32), %c364(s32), %c365(s32), %c366(s32), %c367(s32), %c368(s32), %c369(s32), %c370(s32), %c371(s32), %c372(s32), %c373(s32), %c374(s32), %c375(s32), %c376(s32), %c377(s32), %c378(s32), %c379(s32), %c380(s32), %c381(s32), %c382(s32), %c383(s32), %c384(s32), %c385(s32), %c386(s32), %c387(s32), %c388(s32), %c389(s32), %c390(s32), %c391(s32), %c392(s32), %c393(s32), %c394(s32), %c395(s32), %c396(s32), %c397(s32), %c398(s32), %c399(s32), %c400(s32), %c401(s32), %c402(s32), %c403(s32), %c404(s32), %c405(s32), %c406(s32), %c407(s32), %c408(s32), %c409(s32), %c410(s32), %c411(s32), %c412(s32), %c413(s32), %c414(s32), %c415(s32), %c416(s32), %c417(s32), %c418(s32), %c419(s32)
++    ; CHECK-NEXT: %v1:_(<420 x s32>) = G_BUILD_VECTOR %c419(s32), %c418(s32), %c417(s32), %c416(s32), %c415(s32), %c414(s32), %c413(s32), %c412(s32), %c411(s32), %c410(s32), %c409(s32), %c408(s32), %c407(s32), %c406(s32), %c405(s32), %c404(s32), %c403(s32), %c402(s32), %c401(s32), %c400(s32), %c399(s32), %c398(s32), %c397(s32), %c396(s32), %c395(s32), %c394(s32), %c393(s32), %c392(s32), %c391(s32), %c390(s32), %c389(s32), %c388(s32), %c387(s32), %c386(s32), %c385(s32), %c384(s32), %c383(s32), %c382(s32), %c381(s32), %c380(s32), %c379(s32), %c378(s32), %c377(s32), %c376(s32), %c375(s32), %c374(s32), %c373(s32), %c372(s32), %c371(s32), %c370(s32), %c369(s32), %c368(s32), %c367(s32), %c366(s32), %c365(s32), %c364(s32), %c363(s32), %c362(s32), %c361(s32), %c360(s32), %c359(s32), %c358(s32), %c357(s32), %c356(s32), %c355(s32), %c354(s32), %c353(s32), %c352(s32), %c351(s32), %c350(s32), %c349(s32), %c348(s32), %c347(s32), %c346(s32), %c345(s32), %c344(s32), %c343(s32), %c342(s32), %c341(s32), %c340(s32), %c339(s32), %c338(s32), %c337(s32), %c336(s32), %c335(s32), %c334(s32), %c333(s32), %c332(s32), %c331(s32), %c330(s32), %c329(s32), %c328(s32), %c327(s32), %c326(s32), %c325(s32), %c324(s32), %c323(s32), %c322(s32), %c321(s32), %c320(s32), %c319(s32), %c318(s32), %c317(s32), %c316(s32), %c315(s32), %c314(s32), %c313(s32), %c312(s32), %c311(s32), %c310(s32), %c309(s32), %c308(s32), %c307(s32), %c306(s32), %c305(s32), %c304(s32), %c303(s32), %c302(s32), %c301(s32), %c300(s32), %c299(s32), %c298(s32), %c297(s32), %c296(s32), %c295(s32), %c294(s32), %c293(s32), %c292(s32), %c291(s32), %c290(s32), %c289(s32), %c288(s32), %c287(s32), %c286(s32), %c285(s32), %c284(s32), %c283(s32), %c282(s32), %c281(s32), %c280(s32), %c279(s32), %c278(s32), %c277(s32), %c276(s32), %c275(s32), %c274(s32), %c273(s32), %c272(s32), %c271(s32), %c270(s32), %c269(s32), %c268(s32), %c267(s32), %c266(s32), %c265(s32), %c264(s32), %c263(s32), %c262(s32), %c261(s32), %c260(s32), %c259(s32), %c258(s32), %c257(s32), %c256(s32), %c255(s32), %c254(s32), %c253(s32), %c252(s32), %c251(s32), %c250(s32), %c249(s32), %c248(s32), %c247(s32), %c246(s32), %c245(s32), %c244(s32), %c243(s32), %c242(s32), %c241(s32), %c240(s32), %c239(s32), %c238(s32), %c237(s32), %c236(s32), %c235(s32), %c234(s32), %c233(s32), %c232(s32), %c231(s32), %c230(s32), %c229(s32), %c228(s32), %c227(s32), %c226(s32), %c225(s32), %c224(s32), %c223(s32), %c222(s32), %c221(s32), %c220(s32), %c219(s32), %c218(s32), %c217(s32), %c216(s32), %c215(s32), %c214(s32), %c213(s32), %c212(s32), %c211(s32), %c210(s32), %c209(s32), %c208(s32), %c207(s32), %c206(s32), %c205(s32), %c204(s32), %c203(s32), %c202(s32), %c201(s32), %c200(s32), %c199(s32), %c198(s32), %c197(s32), %c196(s32), %c195(s32), %c194(s32), %c193(s32), %c192(s32), %c191(s32), %c190(s32), %c189(s32), %c188(s32), %c187(s32), %c186(s32), %c185(s32), %c184(s32), %c183(s32), %c182(s32), %c181(s32), %c180(s32), %c179(s32), %c178(s32), %c177(s32), %c176(s32), %c175(s32), %c174(s32), %c173(s32), %c172(s32), %c171(s32), %c170(s32), %c169(s32), %c168(s32), %c167(s32), %c166(s32), %c165(s32), %c164(s32), %c163(s32), %c162(s32), %c161(s32), %c160(s32), %c159(s32), %c158(s32), %c157(s32), %c156(s32), %c155(s32), %c154(s32), %c153(s32), %c152(s32), %c151(s32), %c150(s32), %c149(s32), %c148(s32), %c147(s32), %c146(s32), %c145(s32), %c144(s32), %c143(s32), %c142(s32), %c141(s32), %c140(s32), %c139(s32), %c138(s32), %c137(s32), %c136(s32), %c135(s32), %c134(s32), %c133(s32), %c132(s32), %c131(s32), %c130(s32), %c129(s32), %c128(s32), %c127(s32), %c126(s32), %c125(s32), %c124(s32), %c123(s32), %c122(s32), %c121(s32), %c120(s32), %c119(s32), %c118(s32), %c117(s32), %c116(s32), %c115(s32), %c114(s32), %c113(s32), %c112(s32), %c111(s32), %c110(s32), %c109(s32), %c108(s32), %c107(s32), %c106(s32), %c105(s32), %c104(s32), %c103(s32), %c102(s32), %c101(s32), %c100(s32), %c99(s32), %c98(s32), %c97(s32), %c96(s32), %c95(s32), %c94(s32), %c93(s32), %c92(s32), %c91(s32), %c90(s32), %c89(s32), %c88(s32), %c87(s32), %c86(s32), %c85(s32), %c84(s32), %c83(s32), %c82(s32), %c81(s32), %c80(s32), %c79(s32), %c78(s32), %c77(s32), %c76(s32), %c75(s32), %c74(s32), %c73(s32), %c72(s32), %c71(s32), %c70(s32), %c69(s32), %c68(s32), %c67(s32), %c66(s32), %c65(s32), %c64(s32), %c63(s32), %c62(s32), %c61(s32), %c60(s32), %c59(s32), %c58(s32), %c57(s32), %c56(s32), %c55(s32), %c54(s32), %c53(s32), %c52(s32), %c51(s32), %c50(s32), %c49(s32), %c48(s32), %c47(s32), %c46(s32), %c45(s32), %c44(s32), %c43(s32), %c42(s32), %c41(s32), %c40(s32), %c39(s32), %c38(s32), %c37(s32), %c36(s32), %c35(s32), %c34(s32), %c33(s32), %c32(s32), %c31(s32), %c30(s32), %c29(s32), %c28(s32), %c27(s32), %c26(s32), %c25(s32), %c24(s32), %c23(s32), %c22(s32), %c21(s32), %c20(s32), %c19(s32), %c18(s32), %c17(s32), %c16(s32), %c15(s32), %c14(s32), %c13(s32), %c12(s32), %c11(s32), %c10(s32), %c9(s32), %c8(s32), %c7(s32), %c6(s32), %c5(s32), %c4(s32), %c3(s32), %c2(s32), %c1(s32), %c0(s32)
++    ; CHECK-NEXT: G_STORE %v0(<420 x s32>), %ptr(p0) :: (store (<420 x s32>), align 2048)
++    ; CHECK-NEXT: G_STORE %v1(<420 x s32>), %ptr(p0) :: (store (<420 x s32>), align 2048)
++    ; CHECK-NEXT: RET_ReallyLR
++    %ptr:_(p0) = COPY $x0
++    %c0:_(s32) = G_CONSTANT i32 0
++    %c1:_(s32) = G_CONSTANT i32 1
++    %c2:_(s32) = G_CONSTANT i32 2
++    %c3:_(s32) = G_CONSTANT i32 3
++    %c4:_(s32) = G_CONSTANT i32 4
++    %c5:_(s32) = G_CONSTANT i32 5
++    %c6:_(s32) = G_CONSTANT i32 6
++    %c7:_(s32) = G_CONSTANT i32 7
++    %c8:_(s32) = G_CONSTANT i32 8
++    %c9:_(s32) = G_CONSTANT i32 9
++    %c10:_(s32) = G_CONSTANT i32 10
++    %c11:_(s32) = G_CONSTANT i32 11
++    %c12:_(s32) = G_CONSTANT i32 12
++    %c13:_(s32) = G_CONSTANT i32 13
++    %c14:_(s32) = G_CONSTANT i32 14
++    %c15:_(s32) = G_CONSTANT i32 15
++    %c16:_(s32) = G_CONSTANT i32 16
++    %c17:_(s32) = G_CONSTANT i32 17
++    %c18:_(s32) = G_CONSTANT i32 18
++    %c19:_(s32) = G_CONSTANT i32 19
++    %c20:_(s32) = G_CONSTANT i32 20
++    %c21:_(s32) = G_CONSTANT i32 21
++    %c22:_(s32) = G_CONSTANT i32 22
++    %c23:_(s32) = G_CONSTANT i32 23
++    %c24:_(s32) = G_CONSTANT i32 24
++    %c25:_(s32) = G_CONSTANT i32 25
++    %c26:_(s32) = G_CONSTANT i32 26
++    %c27:_(s32) = G_CONSTANT i32 27
++    %c28:_(s32) = G_CONSTANT i32 28
++    %c29:_(s32) = G_CONSTANT i32 29
++    %c30:_(s32) = G_CONSTANT i32 30
++    %c31:_(s32) = G_CONSTANT i32 31
++    %c32:_(s32) = G_CONSTANT i32 32
++    %c33:_(s32) = G_CONSTANT i32 33
++    %c34:_(s32) = G_CONSTANT i32 34
++    %c35:_(s32) = G_CONSTANT i32 35
++    %c36:_(s32) = G_CONSTANT i32 36
++    %c37:_(s32) = G_CONSTANT i32 37
++    %c38:_(s32) = G_CONSTANT i32 38
++    %c39:_(s32) = G_CONSTANT i32 39
++    %c40:_(s32) = G_CONSTANT i32 40
++    %c41:_(s32) = G_CONSTANT i32 41
++    %c42:_(s32) = G_CONSTANT i32 42
++    %c43:_(s32) = G_CONSTANT i32 43
++    %c44:_(s32) = G_CONSTANT i32 44
++    %c45:_(s32) = G_CONSTANT i32 45
++    %c46:_(s32) = G_CONSTANT i32 46
++    %c47:_(s32) = G_CONSTANT i32 47
++    %c48:_(s32) = G_CONSTANT i32 48
++    %c49:_(s32) = G_CONSTANT i32 49
++    %c50:_(s32) = G_CONSTANT i32 50
++    %c51:_(s32) = G_CONSTANT i32 51
++    %c52:_(s32) = G_CONSTANT i32 52
++    %c53:_(s32) = G_CONSTANT i32 53
++    %c54:_(s32) = G_CONSTANT i32 54
++    %c55:_(s32) = G_CONSTANT i32 55
++    %c56:_(s32) = G_CONSTANT i32 56
++    %c57:_(s32) = G_CONSTANT i32 57
++    %c58:_(s32) = G_CONSTANT i32 58
++    %c59:_(s32) = G_CONSTANT i32 59
++    %c60:_(s32) = G_CONSTANT i32 60
++    %c61:_(s32) = G_CONSTANT i32 61
++    %c62:_(s32) = G_CONSTANT i32 62
++    %c63:_(s32) = G_CONSTANT i32 63
++    %c64:_(s32) = G_CONSTANT i32 64
++    %c65:_(s32) = G_CONSTANT i32 65
++    %c66:_(s32) = G_CONSTANT i32 66
++    %c67:_(s32) = G_CONSTANT i32 67
++    %c68:_(s32) = G_CONSTANT i32 68
++    %c69:_(s32) = G_CONSTANT i32 69
++    %c70:_(s32) = G_CONSTANT i32 70
++    %c71:_(s32) = G_CONSTANT i32 71
++    %c72:_(s32) = G_CONSTANT i32 72
++    %c73:_(s32) = G_CONSTANT i32 73
++    %c74:_(s32) = G_CONSTANT i32 74
++    %c75:_(s32) = G_CONSTANT i32 75
++    %c76:_(s32) = G_CONSTANT i32 76
++    %c77:_(s32) = G_CONSTANT i32 77
++    %c78:_(s32) = G_CONSTANT i32 78
++    %c79:_(s32) = G_CONSTANT i32 79
++    %c80:_(s32) = G_CONSTANT i32 80
++    %c81:_(s32) = G_CONSTANT i32 81
++    %c82:_(s32) = G_CONSTANT i32 82
++    %c83:_(s32) = G_CONSTANT i32 83
++    %c84:_(s32) = G_CONSTANT i32 84
++    %c85:_(s32) = G_CONSTANT i32 85
++    %c86:_(s32) = G_CONSTANT i32 86
++    %c87:_(s32) = G_CONSTANT i32 87
++    %c88:_(s32) = G_CONSTANT i32 88
++    %c89:_(s32) = G_CONSTANT i32 89
++    %c90:_(s32) = G_CONSTANT i32 90
++    %c91:_(s32) = G_CONSTANT i32 91
++    %c92:_(s32) = G_CONSTANT i32 92
++    %c93:_(s32) = G_CONSTANT i32 93
++    %c94:_(s32) = G_CONSTANT i32 94
++    %c95:_(s32) = G_CONSTANT i32 95
++    %c96:_(s32) = G_CONSTANT i32 96
++    %c97:_(s32) = G_CONSTANT i32 97
++    %c98:_(s32) = G_CONSTANT i32 98
++    %c99:_(s32) = G_CONSTANT i32 99
++    %c100:_(s32) = G_CONSTANT i32 100
++    %c101:_(s32) = G_CONSTANT i32 101
++    %c102:_(s32) = G_CONSTANT i32 102
++    %c103:_(s32) = G_CONSTANT i32 103
++    %c104:_(s32) = G_CONSTANT i32 104
++    %c105:_(s32) = G_CONSTANT i32 105
++    %c106:_(s32) = G_CONSTANT i32 106
++    %c107:_(s32) = G_CONSTANT i32 107
++    %c108:_(s32) = G_CONSTANT i32 108
++    %c109:_(s32) = G_CONSTANT i32 109
++    %c110:_(s32) = G_CONSTANT i32 110
++    %c111:_(s32) = G_CONSTANT i32 111
++    %c112:_(s32) = G_CONSTANT i32 112
++    %c113:_(s32) = G_CONSTANT i32 113
++    %c114:_(s32) = G_CONSTANT i32 114
++    %c115:_(s32) = G_CONSTANT i32 115
++    %c116:_(s32) = G_CONSTANT i32 116
++    %c117:_(s32) = G_CONSTANT i32 117
++    %c118:_(s32) = G_CONSTANT i32 118
++    %c119:_(s32) = G_CONSTANT i32 119
++    %c120:_(s32) = G_CONSTANT i32 120
++    %c121:_(s32) = G_CONSTANT i32 121
++    %c122:_(s32) = G_CONSTANT i32 122
++    %c123:_(s32) = G_CONSTANT i32 123
++    %c124:_(s32) = G_CONSTANT i32 124
++    %c125:_(s32) = G_CONSTANT i32 125
++    %c126:_(s32) = G_CONSTANT i32 126
++    %c127:_(s32) = G_CONSTANT i32 127
++    %c128:_(s32) = G_CONSTANT i32 128
++    %c129:_(s32) = G_CONSTANT i32 129
++    %c130:_(s32) = G_CONSTANT i32 130
++    %c131:_(s32) = G_CONSTANT i32 131
++    %c132:_(s32) = G_CONSTANT i32 132
++    %c133:_(s32) = G_CONSTANT i32 133
++    %c134:_(s32) = G_CONSTANT i32 134
++    %c135:_(s32) = G_CONSTANT i32 135
++    %c136:_(s32) = G_CONSTANT i32 136
++    %c137:_(s32) = G_CONSTANT i32 137
++    %c138:_(s32) = G_CONSTANT i32 138
++    %c139:_(s32) = G_CONSTANT i32 139
++    %c140:_(s32) = G_CONSTANT i32 140
++    %c141:_(s32) = G_CONSTANT i32 141
++    %c142:_(s32) = G_CONSTANT i32 142
++    %c143:_(s32) = G_CONSTANT i32 143
++    %c144:_(s32) = G_CONSTANT i32 144
++    %c145:_(s32) = G_CONSTANT i32 145
++    %c146:_(s32) = G_CONSTANT i32 146
++    %c147:_(s32) = G_CONSTANT i32 147
++    %c148:_(s32) = G_CONSTANT i32 148
++    %c149:_(s32) = G_CONSTANT i32 149
++    %c150:_(s32) = G_CONSTANT i32 150
++    %c151:_(s32) = G_CONSTANT i32 151
++    %c152:_(s32) = G_CONSTANT i32 152
++    %c153:_(s32) = G_CONSTANT i32 153
++    %c154:_(s32) = G_CONSTANT i32 154
++    %c155:_(s32) = G_CONSTANT i32 155
++    %c156:_(s32) = G_CONSTANT i32 156
++    %c157:_(s32) = G_CONSTANT i32 157
++    %c158:_(s32) = G_CONSTANT i32 158
++    %c159:_(s32) = G_CONSTANT i32 159
++    %c160:_(s32) = G_CONSTANT i32 160
++    %c161:_(s32) = G_CONSTANT i32 161
++    %c162:_(s32) = G_CONSTANT i32 162
++    %c163:_(s32) = G_CONSTANT i32 163
++    %c164:_(s32) = G_CONSTANT i32 164
++    %c165:_(s32) = G_CONSTANT i32 165
++    %c166:_(s32) = G_CONSTANT i32 166
++    %c167:_(s32) = G_CONSTANT i32 167
++    %c168:_(s32) = G_CONSTANT i32 168
++    %c169:_(s32) = G_CONSTANT i32 169
++    %c170:_(s32) = G_CONSTANT i32 170
++    %c171:_(s32) = G_CONSTANT i32 171
++    %c172:_(s32) = G_CONSTANT i32 172
++    %c173:_(s32) = G_CONSTANT i32 173
++    %c174:_(s32) = G_CONSTANT i32 174
++    %c175:_(s32) = G_CONSTANT i32 175
++    %c176:_(s32) = G_CONSTANT i32 176
++    %c177:_(s32) = G_CONSTANT i32 177
++    %c178:_(s32) = G_CONSTANT i32 178
++    %c179:_(s32) = G_CONSTANT i32 179
++    %c180:_(s32) = G_CONSTANT i32 180
++    %c181:_(s32) = G_CONSTANT i32 181
++    %c182:_(s32) = G_CONSTANT i32 182
++    %c183:_(s32) = G_CONSTANT i32 183
++    %c184:_(s32) = G_CONSTANT i32 184
++    %c185:_(s32) = G_CONSTANT i32 185
++    %c186:_(s32) = G_CONSTANT i32 186
++    %c187:_(s32) = G_CONSTANT i32 187
++    %c188:_(s32) = G_CONSTANT i32 188
++    %c189:_(s32) = G_CONSTANT i32 189
++    %c190:_(s32) = G_CONSTANT i32 190
++    %c191:_(s32) = G_CONSTANT i32 191
++    %c192:_(s32) = G_CONSTANT i32 192
++    %c193:_(s32) = G_CONSTANT i32 193
++    %c194:_(s32) = G_CONSTANT i32 194
++    %c195:_(s32) = G_CONSTANT i32 195
++    %c196:_(s32) = G_CONSTANT i32 196
++    %c197:_(s32) = G_CONSTANT i32 197
++    %c198:_(s32) = G_CONSTANT i32 198
++    %c199:_(s32) = G_CONSTANT i32 199
++    %c200:_(s32) = G_CONSTANT i32 200
++    %c201:_(s32) = G_CONSTANT i32 201
++    %c202:_(s32) = G_CONSTANT i32 202
++    %c203:_(s32) = G_CONSTANT i32 203
++    %c204:_(s32) = G_CONSTANT i32 204
++    %c205:_(s32) = G_CONSTANT i32 205
++    %c206:_(s32) = G_CONSTANT i32 206
++    %c207:_(s32) = G_CONSTANT i32 207
++    %c208:_(s32) = G_CONSTANT i32 208
++    %c209:_(s32) = G_CONSTANT i32 209
++    %c210:_(s32) = G_CONSTANT i32 210
++    %c211:_(s32) = G_CONSTANT i32 211
++    %c212:_(s32) = G_CONSTANT i32 212
++    %c213:_(s32) = G_CONSTANT i32 213
++    %c214:_(s32) = G_CONSTANT i32 214
++    %c215:_(s32) = G_CONSTANT i32 215
++    %c216:_(s32) = G_CONSTANT i32 216
++    %c217:_(s32) = G_CONSTANT i32 217
++    %c218:_(s32) = G_CONSTANT i32 218
++    %c219:_(s32) = G_CONSTANT i32 219
++    %c220:_(s32) = G_CONSTANT i32 220
++    %c221:_(s32) = G_CONSTANT i32 221
++    %c222:_(s32) = G_CONSTANT i32 222
++    %c223:_(s32) = G_CONSTANT i32 223
++    %c224:_(s32) = G_CONSTANT i32 224
++    %c225:_(s32) = G_CONSTANT i32 225
++    %c226:_(s32) = G_CONSTANT i32 226
++    %c227:_(s32) = G_CONSTANT i32 227
++    %c228:_(s32) = G_CONSTANT i32 228
++    %c229:_(s32) = G_CONSTANT i32 229
++    %c230:_(s32) = G_CONSTANT i32 230
++    %c231:_(s32) = G_CONSTANT i32 231
++    %c232:_(s32) = G_CONSTANT i32 232
++    %c233:_(s32) = G_CONSTANT i32 233
++    %c234:_(s32) = G_CONSTANT i32 234
++    %c235:_(s32) = G_CONSTANT i32 235
++    %c236:_(s32) = G_CONSTANT i32 236
++    %c237:_(s32) = G_CONSTANT i32 237
++    %c238:_(s32) = G_CONSTANT i32 238
++    %c239:_(s32) = G_CONSTANT i32 239
++    %c240:_(s32) = G_CONSTANT i32 240
++    %c241:_(s32) = G_CONSTANT i32 241
++    %c242:_(s32) = G_CONSTANT i32 242
++    %c243:_(s32) = G_CONSTANT i32 243
++    %c244:_(s32) = G_CONSTANT i32 244
++    %c245:_(s32) = G_CONSTANT i32 245
++    %c246:_(s32) = G_CONSTANT i32 246
++    %c247:_(s32) = G_CONSTANT i32 247
++    %c248:_(s32) = G_CONSTANT i32 248
++    %c249:_(s32) = G_CONSTANT i32 249
++    %c250:_(s32) = G_CONSTANT i32 250
++    %c251:_(s32) = G_CONSTANT i32 251
++    %c252:_(s32) = G_CONSTANT i32 252
++    %c253:_(s32) = G_CONSTANT i32 253
++    %c254:_(s32) = G_CONSTANT i32 254
++    %c255:_(s32) = G_CONSTANT i32 255
++    %c256:_(s32) = G_CONSTANT i32 256
++    %c257:_(s32) = G_CONSTANT i32 257
++    %c258:_(s32) = G_CONSTANT i32 258
++    %c259:_(s32) = G_CONSTANT i32 259
++    %c260:_(s32) = G_CONSTANT i32 260
++    %c261:_(s32) = G_CONSTANT i32 261
++    %c262:_(s32) = G_CONSTANT i32 262
++    %c263:_(s32) = G_CONSTANT i32 263
++    %c264:_(s32) = G_CONSTANT i32 264
++    %c265:_(s32) = G_CONSTANT i32 265
++    %c266:_(s32) = G_CONSTANT i32 266
++    %c267:_(s32) = G_CONSTANT i32 267
++    %c268:_(s32) = G_CONSTANT i32 268
++    %c269:_(s32) = G_CONSTANT i32 269
++    %c270:_(s32) = G_CONSTANT i32 270
++    %c271:_(s32) = G_CONSTANT i32 271
++    %c272:_(s32) = G_CONSTANT i32 272
++    %c273:_(s32) = G_CONSTANT i32 273
++    %c274:_(s32) = G_CONSTANT i32 274
++    %c275:_(s32) = G_CONSTANT i32 275
++    %c276:_(s32) = G_CONSTANT i32 276
++    %c277:_(s32) = G_CONSTANT i32 277
++    %c278:_(s32) = G_CONSTANT i32 278
++    %c279:_(s32) = G_CONSTANT i32 279
++    %c280:_(s32) = G_CONSTANT i32 280
++    %c281:_(s32) = G_CONSTANT i32 281
++    %c282:_(s32) = G_CONSTANT i32 282
++    %c283:_(s32) = G_CONSTANT i32 283
++    %c284:_(s32) = G_CONSTANT i32 284
++    %c285:_(s32) = G_CONSTANT i32 285
++    %c286:_(s32) = G_CONSTANT i32 286
++    %c287:_(s32) = G_CONSTANT i32 287
++    %c288:_(s32) = G_CONSTANT i32 288
++    %c289:_(s32) = G_CONSTANT i32 289
++    %c290:_(s32) = G_CONSTANT i32 290
++    %c291:_(s32) = G_CONSTANT i32 291
++    %c292:_(s32) = G_CONSTANT i32 292
++    %c293:_(s32) = G_CONSTANT i32 293
++    %c294:_(s32) = G_CONSTANT i32 294
++    %c295:_(s32) = G_CONSTANT i32 295
++    %c296:_(s32) = G_CONSTANT i32 296
++    %c297:_(s32) = G_CONSTANT i32 297
++    %c298:_(s32) = G_CONSTANT i32 298
++    %c299:_(s32) = G_CONSTANT i32 299
++    %c300:_(s32) = G_CONSTANT i32 300
++    %c301:_(s32) = G_CONSTANT i32 301
++    %c302:_(s32) = G_CONSTANT i32 302
++    %c303:_(s32) = G_CONSTANT i32 303
++    %c304:_(s32) = G_CONSTANT i32 304
++    %c305:_(s32) = G_CONSTANT i32 305
++    %c306:_(s32) = G_CONSTANT i32 306
++    %c307:_(s32) = G_CONSTANT i32 307
++    %c308:_(s32) = G_CONSTANT i32 308
++    %c309:_(s32) = G_CONSTANT i32 309
++    %c310:_(s32) = G_CONSTANT i32 310
++    %c311:_(s32) = G_CONSTANT i32 311
++    %c312:_(s32) = G_CONSTANT i32 312
++    %c313:_(s32) = G_CONSTANT i32 313
++    %c314:_(s32) = G_CONSTANT i32 314
++    %c315:_(s32) = G_CONSTANT i32 315
++    %c316:_(s32) = G_CONSTANT i32 316
++    %c317:_(s32) = G_CONSTANT i32 317
++    %c318:_(s32) = G_CONSTANT i32 318
++    %c319:_(s32) = G_CONSTANT i32 319
++    %c320:_(s32) = G_CONSTANT i32 320
++    %c321:_(s32) = G_CONSTANT i32 321
++    %c322:_(s32) = G_CONSTANT i32 322
++    %c323:_(s32) = G_CONSTANT i32 323
++    %c324:_(s32) = G_CONSTANT i32 324
++    %c325:_(s32) = G_CONSTANT i32 325
++    %c326:_(s32) = G_CONSTANT i32 326
++    %c327:_(s32) = G_CONSTANT i32 327
++    %c328:_(s32) = G_CONSTANT i32 328
++    %c329:_(s32) = G_CONSTANT i32 329
++    %c330:_(s32) = G_CONSTANT i32 330
++    %c331:_(s32) = G_CONSTANT i32 331
++    %c332:_(s32) = G_CONSTANT i32 332
++    %c333:_(s32) = G_CONSTANT i32 333
++    %c334:_(s32) = G_CONSTANT i32 334
++    %c335:_(s32) = G_CONSTANT i32 335
++    %c336:_(s32) = G_CONSTANT i32 336
++    %c337:_(s32) = G_CONSTANT i32 337
++    %c338:_(s32) = G_CONSTANT i32 338
++    %c339:_(s32) = G_CONSTANT i32 339
++    %c340:_(s32) = G_CONSTANT i32 340
++    %c341:_(s32) = G_CONSTANT i32 341
++    %c342:_(s32) = G_CONSTANT i32 342
++    %c343:_(s32) = G_CONSTANT i32 343
++    %c344:_(s32) = G_CONSTANT i32 344
++    %c345:_(s32) = G_CONSTANT i32 345
++    %c346:_(s32) = G_CONSTANT i32 346
++    %c347:_(s32) = G_CONSTANT i32 347
++    %c348:_(s32) = G_CONSTANT i32 348
++    %c349:_(s32) = G_CONSTANT i32 349
++    %c350:_(s32) = G_CONSTANT i32 350
++    %c351:_(s32) = G_CONSTANT i32 351
++    %c352:_(s32) = G_CONSTANT i32 352
++    %c353:_(s32) = G_CONSTANT i32 353
++    %c354:_(s32) = G_CONSTANT i32 354
++    %c355:_(s32) = G_CONSTANT i32 355
++    %c356:_(s32) = G_CONSTANT i32 356
++    %c357:_(s32) = G_CONSTANT i32 357
++    %c358:_(s32) = G_CONSTANT i32 358
++    %c359:_(s32) = G_CONSTANT i32 359
++    %c360:_(s32) = G_CONSTANT i32 360
++    %c361:_(s32) = G_CONSTANT i32 361
++    %c362:_(s32) = G_CONSTANT i32 362
++    %c363:_(s32) = G_CONSTANT i32 363
++    %c364:_(s32) = G_CONSTANT i32 364
++    %c365:_(s32) = G_CONSTANT i32 365
++    %c366:_(s32) = G_CONSTANT i32 366
++    %c367:_(s32) = G_CONSTANT i32 367
++    %c368:_(s32) = G_CONSTANT i32 368
++    %c369:_(s32) = G_CONSTANT i32 369
++    %c370:_(s32) = G_CONSTANT i32 370
++    %c371:_(s32) = G_CONSTANT i32 371
++    %c372:_(s32) = G_CONSTANT i32 372
++    %c373:_(s32) = G_CONSTANT i32 373
++    %c374:_(s32) = G_CONSTANT i32 374
++    %c375:_(s32) = G_CONSTANT i32 375
++    %c376:_(s32) = G_CONSTANT i32 376
++    %c377:_(s32) = G_CONSTANT i32 377
++    %c378:_(s32) = G_CONSTANT i32 378
++    %c379:_(s32) = G_CONSTANT i32 379
++    %c380:_(s32) = G_CONSTANT i32 380
++    %c381:_(s32) = G_CONSTANT i32 381
++    %c382:_(s32) = G_CONSTANT i32 382
++    %c383:_(s32) = G_CONSTANT i32 383
++    %c384:_(s32) = G_CONSTANT i32 384
++    %c385:_(s32) = G_CONSTANT i32 385
++    %c386:_(s32) = G_CONSTANT i32 386
++    %c387:_(s32) = G_CONSTANT i32 387
++    %c388:_(s32) = G_CONSTANT i32 388
++    %c389:_(s32) = G_CONSTANT i32 389
++    %c390:_(s32) = G_CONSTANT i32 390
++    %c391:_(s32) = G_CONSTANT i32 391
++    %c392:_(s32) = G_CONSTANT i32 392
++    %c393:_(s32) = G_CONSTANT i32 393
++    %c394:_(s32) = G_CONSTANT i32 394
++    %c395:_(s32) = G_CONSTANT i32 395
++    %c396:_(s32) = G_CONSTANT i32 396
++    %c397:_(s32) = G_CONSTANT i32 397
++    %c398:_(s32) = G_CONSTANT i32 398
++    %c399:_(s32) = G_CONSTANT i32 399
++    %c400:_(s32) = G_CONSTANT i32 400
++    %c401:_(s32) = G_CONSTANT i32 401
++    %c402:_(s32) = G_CONSTANT i32 402
++    %c403:_(s32) = G_CONSTANT i32 403
++    %c404:_(s32) = G_CONSTANT i32 404
++    %c405:_(s32) = G_CONSTANT i32 405
++    %c406:_(s32) = G_CONSTANT i32 406
++    %c407:_(s32) = G_CONSTANT i32 407
++    %c408:_(s32) = G_CONSTANT i32 408
++    %c409:_(s32) = G_CONSTANT i32 409
++    %c410:_(s32) = G_CONSTANT i32 410
++    %c411:_(s32) = G_CONSTANT i32 411
++    %c412:_(s32) = G_CONSTANT i32 412
++    %c413:_(s32) = G_CONSTANT i32 413
++    %c414:_(s32) = G_CONSTANT i32 414
++    %c415:_(s32) = G_CONSTANT i32 415
++    %c416:_(s32) = G_CONSTANT i32 416
++    %c417:_(s32) = G_CONSTANT i32 417
++    %c418:_(s32) = G_CONSTANT i32 418
++    %c419:_(s32) = G_CONSTANT i32 419
++    %v0:_(<420 x s32>) = G_BUILD_VECTOR %c0(s32), %c1(s32), %c2(s32), %c3(s32), %c4(s32), %c5(s32), %c6(s32), %c7(s32), %c8(s32), %c9(s32), %c10(s32), %c11(s32), %c12(s32), %c13(s32), %c14(s32), %c15(s32), %c16(s32), %c17(s32), %c18(s32), %c19(s32), %c20(s32), %c21(s32), %c22(s32), %c23(s32), %c24(s32), %c25(s32), %c26(s32), %c27(s32), %c28(s32), %c29(s32), %c30(s32), %c31(s32), %c32(s32), %c33(s32), %c34(s32), %c35(s32), %c36(s32), %c37(s32), %c38(s32), %c39(s32), %c40(s32), %c41(s32), %c42(s32), %c43(s32), %c44(s32), %c45(s32), %c46(s32), %c47(s32), %c48(s32), %c49(s32), %c50(s32), %c51(s32), %c52(s32), %c53(s32), %c54(s32), %c55(s32), %c56(s32), %c57(s32), %c58(s32), %c59(s32), %c60(s32), %c61(s32), %c62(s32), %c63(s32), %c64(s32), %c65(s32), %c66(s32), %c67(s32), %c68(s32), %c69(s32), %c70(s32), %c71(s32), %c72(s32), %c73(s32), %c74(s32), %c75(s32), %c76(s32), %c77(s32), %c78(s32), %c79(s32), %c80(s32), %c81(s32), %c82(s32), %c83(s32), %c84(s32), %c85(s32), %c86(s32), %c87(s32), %c88(s32), %c89(s32), %c90(s32), %c91(s32), %c92(s32), %c93(s32), %c94(s32), %c95(s32), %c96(s32), %c97(s32), %c98(s32), %c99(s32), %c100(s32), %c101(s32), %c102(s32), %c103(s32), %c104(s32), %c105(s32), %c106(s32), %c107(s32), %c108(s32), %c109(s32), %c110(s32), %c111(s32), %c112(s32), %c113(s32), %c114(s32), %c115(s32), %c116(s32), %c117(s32), %c118(s32), %c119(s32), %c120(s32), %c121(s32), %c122(s32), %c123(s32), %c124(s32), %c125(s32), %c126(s32), %c127(s32), %c128(s32), %c129(s32), %c130(s32), %c131(s32), %c132(s32), %c133(s32), %c134(s32), %c135(s32), %c136(s32), %c137(s32), %c138(s32), %c139(s32), %c140(s32), %c141(s32), %c142(s32), %c143(s32), %c144(s32), %c145(s32), %c146(s32), %c147(s32), %c148(s32), %c149(s32), %c150(s32), %c151(s32), %c152(s32), %c153(s32), %c154(s32), %c155(s32), %c156(s32), %c157(s32), %c158(s32), %c159(s32), %c160(s32), %c161(s32), %c162(s32), %c163(s32), %c164(s32), %c165(s32), %c166(s32), %c167(s32), %c168(s32), %c169(s32), %c170(s32), %c171(s32), %c172(s32), %c173(s32), %c174(s32), %c175(s32), %c176(s32), %c177(s32), %c178(s32), %c179(s32), %c180(s32), %c181(s32), %c182(s32), %c183(s32), %c184(s32), %c185(s32), %c186(s32), %c187(s32), %c188(s32), %c189(s32), %c190(s32), %c191(s32), %c192(s32), %c193(s32), %c194(s32), %c195(s32), %c196(s32), %c197(s32), %c198(s32), %c199(s32), %c200(s32), %c201(s32), %c202(s32), %c203(s32), %c204(s32), %c205(s32), %c206(s32), %c207(s32), %c208(s32), %c209(s32), %c210(s32), %c211(s32), %c212(s32), %c213(s32), %c214(s32), %c215(s32), %c216(s32), %c217(s32), %c218(s32), %c219(s32), %c220(s32), %c221(s32), %c222(s32), %c223(s32), %c224(s32), %c225(s32), %c226(s32), %c227(s32), %c228(s32), %c229(s32), %c230(s32), %c231(s32), %c232(s32), %c233(s32), %c234(s32), %c235(s32), %c236(s32), %c237(s32), %c238(s32), %c239(s32), %c240(s32), %c241(s32), %c242(s32), %c243(s32), %c244(s32), %c245(s32), %c246(s32), %c247(s32), %c248(s32), %c249(s32), %c250(s32), %c251(s32), %c252(s32), %c253(s32), %c254(s32), %c255(s32), %c256(s32), %c257(s32), %c258(s32), %c259(s32), %c260(s32), %c261(s32), %c262(s32), %c263(s32), %c264(s32), %c265(s32), %c266(s32), %c267(s32), %c268(s32), %c269(s32), %c270(s32), %c271(s32), %c272(s32), %c273(s32), %c274(s32), %c275(s32), %c276(s32), %c277(s32), %c278(s32), %c279(s32), %c280(s32), %c281(s32), %c282(s32), %c283(s32), %c284(s32), %c285(s32), %c286(s32), %c287(s32), %c288(s32), %c289(s32), %c290(s32), %c291(s32), %c292(s32), %c293(s32), %c294(s32), %c295(s32), %c296(s32), %c297(s32), %c298(s32), %c299(s32), %c300(s32), %c301(s32), %c302(s32), %c303(s32), %c304(s32), %c305(s32), %c306(s32), %c307(s32), %c308(s32), %c309(s32), %c310(s32), %c311(s32), %c312(s32), %c313(s32), %c314(s32), %c315(s32), %c316(s32), %c317(s32), %c318(s32), %c319(s32), %c320(s32), %c321(s32), %c322(s32), %c323(s32), %c324(s32), %c325(s32), %c326(s32), %c327(s32), %c328(s32), %c329(s32), %c330(s32), %c331(s32), %c332(s32), %c333(s32), %c334(s32), %c335(s32), %c336(s32), %c337(s32), %c338(s32), %c339(s32), %c340(s32), %c341(s32), %c342(s32), %c343(s32), %c344(s32), %c345(s32), %c346(s32), %c347(s32), %c348(s32), %c349(s32), %c350(s32), %c351(s32), %c352(s32), %c353(s32), %c354(s32), %c355(s32), %c356(s32), %c357(s32), %c358(s32), %c359(s32), %c360(s32), %c361(s32), %c362(s32), %c363(s32), %c364(s32), %c365(s32), %c366(s32), %c367(s32), %c368(s32), %c369(s32), %c370(s32), %c371(s32), %c372(s32), %c373(s32), %c374(s32), %c375(s32), %c376(s32), %c377(s32), %c378(s32), %c379(s32), %c380(s32), %c381(s32), %c382(s32), %c383(s32), %c384(s32), %c385(s32), %c386(s32), %c387(s32), %c388(s32), %c389(s32), %c390(s32), %c391(s32), %c392(s32), %c393(s32), %c394(s32), %c395(s32), %c396(s32), %c397(s32), %c398(s32), %c399(s32), %c400(s32), %c401(s32), %c402(s32), %c403(s32), %c404(s32), %c405(s32), %c406(s32), %c407(s32), %c408(s32), %c409(s32), %c410(s32), %c411(s32), %c412(s32), %c413(s32), %c414(s32), %c415(s32), %c416(s32), %c417(s32), %c418(s32), %c419(s32)
++    %v1:_(<420 x s32>) = G_BUILD_VECTOR %c419(s32), %c418(s32), %c417(s32), %c416(s32), %c415(s32), %c414(s32), %c413(s32), %c412(s32), %c411(s32), %c410(s32), %c409(s32), %c408(s32), %c407(s32), %c406(s32), %c405(s32), %c404(s32), %c403(s32), %c402(s32), %c401(s32), %c400(s32), %c399(s32), %c398(s32), %c397(s32), %c396(s32), %c395(s32), %c394(s32), %c393(s32), %c392(s32), %c391(s32), %c390(s32), %c389(s32), %c388(s32), %c387(s32), %c386(s32), %c385(s32), %c384(s32), %c383(s32), %c382(s32), %c381(s32), %c380(s32), %c379(s32), %c378(s32), %c377(s32), %c376(s32), %c375(s32), %c374(s32), %c373(s32), %c372(s32), %c371(s32), %c370(s32), %c369(s32), %c368(s32), %c367(s32), %c366(s32), %c365(s32), %c364(s32), %c363(s32), %c362(s32), %c361(s32), %c360(s32), %c359(s32), %c358(s32), %c357(s32), %c356(s32), %c355(s32), %c354(s32), %c353(s32), %c352(s32), %c351(s32), %c350(s32), %c349(s32), %c348(s32), %c347(s32), %c346(s32), %c345(s32), %c344(s32), %c343(s32), %c342(s32), %c341(s32), %c340(s32), %c339(s32), %c338(s32), %c337(s32), %c336(s32), %c335(s32), %c334(s32), %c333(s32), %c332(s32), %c331(s32), %c330(s32), %c329(s32), %c328(s32), %c327(s32), %c326(s32), %c325(s32), %c324(s32), %c323(s32), %c322(s32), %c321(s32), %c320(s32), %c319(s32), %c318(s32), %c317(s32), %c316(s32), %c315(s32), %c314(s32), %c313(s32), %c312(s32), %c311(s32), %c310(s32), %c309(s32), %c308(s32), %c307(s32), %c306(s32), %c305(s32), %c304(s32), %c303(s32), %c302(s32), %c301(s32), %c300(s32), %c299(s32), %c298(s32), %c297(s32), %c296(s32), %c295(s32), %c294(s32), %c293(s32), %c292(s32), %c291(s32), %c290(s32), %c289(s32), %c288(s32), %c287(s32), %c286(s32), %c285(s32), %c284(s32), %c283(s32), %c282(s32), %c281(s32), %c280(s32), %c279(s32), %c278(s32), %c277(s32), %c276(s32), %c275(s32), %c274(s32), %c273(s32), %c272(s32), %c271(s32), %c270(s32), %c269(s32), %c268(s32), %c267(s32), %c266(s32), %c265(s32), %c264(s32), %c263(s32), %c262(s32), %c261(s32), %c260(s32), %c259(s32), %c258(s32), %c257(s32), %c256(s32), %c255(s32), %c254(s32), %c253(s32), %c252(s32), %c251(s32), %c250(s32), %c249(s32), %c248(s32), %c247(s32), %c246(s32), %c245(s32), %c244(s32), %c243(s32), %c242(s32), %c241(s32), %c240(s32), %c239(s32), %c238(s32), %c237(s32), %c236(s32), %c235(s32), %c234(s32), %c233(s32), %c232(s32), %c231(s32), %c230(s32), %c229(s32), %c228(s32), %c227(s32), %c226(s32), %c225(s32), %c224(s32), %c223(s32), %c222(s32), %c221(s32), %c220(s32), %c219(s32), %c218(s32), %c217(s32), %c216(s32), %c215(s32), %c214(s32), %c213(s32), %c212(s32), %c211(s32), %c210(s32), %c209(s32), %c208(s32), %c207(s32), %c206(s32), %c205(s32), %c204(s32), %c203(s32), %c202(s32), %c201(s32), %c200(s32), %c199(s32), %c198(s32), %c197(s32), %c196(s32), %c195(s32), %c194(s32), %c193(s32), %c192(s32), %c191(s32), %c190(s32), %c189(s32), %c188(s32), %c187(s32), %c186(s32), %c185(s32), %c184(s32), %c183(s32), %c182(s32), %c181(s32), %c180(s32), %c179(s32), %c178(s32), %c177(s32), %c176(s32), %c175(s32), %c174(s32), %c173(s32), %c172(s32), %c171(s32), %c170(s32), %c169(s32), %c168(s32), %c167(s32), %c166(s32), %c165(s32), %c164(s32), %c163(s32), %c162(s32), %c161(s32), %c160(s32), %c159(s32), %c158(s32), %c157(s32), %c156(s32), %c155(s32), %c154(s32), %c153(s32), %c152(s32), %c151(s32), %c150(s32), %c149(s32), %c148(s32), %c147(s32), %c146(s32), %c145(s32), %c144(s32), %c143(s32), %c142(s32), %c141(s32), %c140(s32), %c139(s32), %c138(s32), %c137(s32), %c136(s32), %c135(s32), %c134(s32), %c133(s32), %c132(s32), %c131(s32), %c130(s32), %c129(s32), %c128(s32), %c127(s32), %c126(s32), %c125(s32), %c124(s32), %c123(s32), %c122(s32), %c121(s32), %c120(s32), %c119(s32), %c118(s32), %c117(s32), %c116(s32), %c115(s32), %c114(s32), %c113(s32), %c112(s32), %c111(s32), %c110(s32), %c109(s32), %c108(s32), %c107(s32), %c106(s32), %c105(s32), %c104(s32), %c103(s32), %c102(s32), %c101(s32), %c100(s32), %c99(s32), %c98(s32), %c97(s32), %c96(s32), %c95(s32), %c94(s32), %c93(s32), %c92(s32), %c91(s32), %c90(s32), %c89(s32), %c88(s32), %c87(s32), %c86(s32), %c85(s32), %c84(s32), %c83(s32), %c82(s32), %c81(s32), %c80(s32), %c79(s32), %c78(s32), %c77(s32), %c76(s32), %c75(s32), %c74(s32), %c73(s32), %c72(s32), %c71(s32), %c70(s32), %c69(s32), %c68(s32), %c67(s32), %c66(s32), %c65(s32), %c64(s32), %c63(s32), %c62(s32), %c61(s32), %c60(s32), %c59(s32), %c58(s32), %c57(s32), %c56(s32), %c55(s32), %c54(s32), %c53(s32), %c52(s32), %c51(s32), %c50(s32), %c49(s32), %c48(s32), %c47(s32), %c46(s32), %c45(s32), %c44(s32), %c43(s32), %c42(s32), %c41(s32), %c40(s32), %c39(s32), %c38(s32), %c37(s32), %c36(s32), %c35(s32), %c34(s32), %c33(s32), %c32(s32), %c31(s32), %c30(s32), %c29(s32), %c28(s32), %c27(s32), %c26(s32), %c25(s32), %c24(s32), %c23(s32), %c22(s32), %c21(s32), %c20(s32), %c19(s32), %c18(s32), %c17(s32), %c16(s32), %c15(s32), %c14(s32), %c13(s32), %c12(s32), %c11(s32), %c10(s32), %c9(s32), %c8(s32), %c7(s32), %c6(s32), %c5(s32), %c4(s32), %c3(s32), %c2(s32), %c1(s32), %c0(s32)
++    G_STORE %v0(<420 x s32>), %ptr(p0) :: (store (<420 x s32>))
++    G_STORE %v1(<420 x s32>), %ptr(p0) :: (store (<420 x s32>))
++    RET_ReallyLR
++
++...
++---
++name:            numbered_again
++alignment:       4
++tracksRegLiveness: true
++body:             |
++  bb.0:
++    liveins: $x0
++
++    ; The scan for the user of %far is long, so the block is numbered before
++    ; anything else is moved. %p goes before that user. The %c constants then
++    ; all go after it, where there is no checkpoint, and the way from %p to
++    ; the next checkpoint gets long: the block is numbered again when the
++    ; first user of %k is looked for. The first users of %d0 to %d7 are found
++    ; after that.
++    ; CHECK-LABEL: name: numbered_again
++    ; CHECK: liveins: $x0
++    ; CHECK-NEXT: {{  $}}
++    ; CHECK-NEXT: %ptr:_(p0) = COPY $x0
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: %d3:_(s32) = G_CONSTANT i32 2003
++    ; CHECK-NEXT: G_STORE %d3(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: %d1:_(s32) = G_CONSTANT i32 2001
++    ; CHECK-NEXT: G_STORE %d1(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: %d2:_(s32) = G_CONSTANT i32 2002
++    ; CHECK-NEXT: G_STORE %d2(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d1(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: %d0:_(s32) = G_CONSTANT i32 2000
++    ; CHECK-NEXT: G_STORE %d0(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    ; CHECK-NEXT: %far:_(s32) = G_CONSTANT i32 -1
++    ; CHECK-NEXT: %k:_(s64) = G_CONSTANT i64 4096
++    ; CHECK-NEXT: %p:_(p0) = G_INTTOPTR %k(s64)
++    ; CHECK-NEXT: G_STORE %far(s32), %p(p0) :: (store (s32))
++    ; CHECK-NEXT: %c159:_(s32) = G_CONSTANT i32 159
++    ; CHECK-NEXT: %c158:_(s32) = G_CONSTANT i32 158
++    ; CHECK-NEXT: %c157:_(s32) = G_CONSTANT i32 157
++    ; CHECK-NEXT: %c156:_(s32) = G_CONSTANT i32 156
++    ; CHECK-NEXT: %c155:_(s32) = G_CONSTANT i32 155
++    ; CHECK-NEXT: %c154:_(s32) = G_CONSTANT i32 154
++    ; CHECK-NEXT: %c153:_(s32) = G_CONSTANT i32 153
++    ; CHECK-NEXT: %c152:_(s32) = G_CONSTANT i32 152
++    ; CHECK-NEXT: %c151:_(s32) = G_CONSTANT i32 151
++    ; CHECK-NEXT: %c150:_(s32) = G_CONSTANT i32 150
++    ; CHECK-NEXT: %c149:_(s32) = G_CONSTANT i32 149
++    ; CHECK-NEXT: %c148:_(s32) = G_CONSTANT i32 148
++    ; CHECK-NEXT: %c147:_(s32) = G_CONSTANT i32 147
++    ; CHECK-NEXT: %c146:_(s32) = G_CONSTANT i32 146
++    ; CHECK-NEXT: %c145:_(s32) = G_CONSTANT i32 145
++    ; CHECK-NEXT: %c144:_(s32) = G_CONSTANT i32 144
++    ; CHECK-NEXT: %c143:_(s32) = G_CONSTANT i32 143
++    ; CHECK-NEXT: %c142:_(s32) = G_CONSTANT i32 142
++    ; CHECK-NEXT: %c141:_(s32) = G_CONSTANT i32 141
++    ; CHECK-NEXT: %c140:_(s32) = G_CONSTANT i32 140
++    ; CHECK-NEXT: %c139:_(s32) = G_CONSTANT i32 139
++    ; CHECK-NEXT: %c138:_(s32) = G_CONSTANT i32 138
++    ; CHECK-NEXT: %c137:_(s32) = G_CONSTANT i32 137
++    ; CHECK-NEXT: %c136:_(s32) = G_CONSTANT i32 136
++    ; CHECK-NEXT: %c135:_(s32) = G_CONSTANT i32 135
++    ; CHECK-NEXT: %c134:_(s32) = G_CONSTANT i32 134
++    ; CHECK-NEXT: %c133:_(s32) = G_CONSTANT i32 133
++    ; CHECK-NEXT: %c132:_(s32) = G_CONSTANT i32 132
++    ; CHECK-NEXT: %c131:_(s32) = G_CONSTANT i32 131
++    ; CHECK-NEXT: %c130:_(s32) = G_CONSTANT i32 130
++    ; CHECK-NEXT: %c129:_(s32) = G_CONSTANT i32 129
++    ; CHECK-NEXT: %c128:_(s32) = G_CONSTANT i32 128
++    ; CHECK-NEXT: %c127:_(s32) = G_CONSTANT i32 127
++    ; CHECK-NEXT: %c126:_(s32) = G_CONSTANT i32 126
++    ; CHECK-NEXT: %c125:_(s32) = G_CONSTANT i32 125
++    ; CHECK-NEXT: %c124:_(s32) = G_CONSTANT i32 124
++    ; CHECK-NEXT: %c123:_(s32) = G_CONSTANT i32 123
++    ; CHECK-NEXT: %c122:_(s32) = G_CONSTANT i32 122
++    ; CHECK-NEXT: %c121:_(s32) = G_CONSTANT i32 121
++    ; CHECK-NEXT: %c120:_(s32) = G_CONSTANT i32 120
++    ; CHECK-NEXT: %c119:_(s32) = G_CONSTANT i32 119
++    ; CHECK-NEXT: %c118:_(s32) = G_CONSTANT i32 118
++    ; CHECK-NEXT: %c117:_(s32) = G_CONSTANT i32 117
++    ; CHECK-NEXT: %c116:_(s32) = G_CONSTANT i32 116
++    ; CHECK-NEXT: %c115:_(s32) = G_CONSTANT i32 115
++    ; CHECK-NEXT: %c114:_(s32) = G_CONSTANT i32 114
++    ; CHECK-NEXT: %c113:_(s32) = G_CONSTANT i32 113
++    ; CHECK-NEXT: %c112:_(s32) = G_CONSTANT i32 112
++    ; CHECK-NEXT: %c111:_(s32) = G_CONSTANT i32 111
++    ; CHECK-NEXT: %c110:_(s32) = G_CONSTANT i32 110
++    ; CHECK-NEXT: %c109:_(s32) = G_CONSTANT i32 109
++    ; CHECK-NEXT: %c108:_(s32) = G_CONSTANT i32 108
++    ; CHECK-NEXT: %c107:_(s32) = G_CONSTANT i32 107
++    ; CHECK-NEXT: %c106:_(s32) = G_CONSTANT i32 106
++    ; CHECK-NEXT: %c105:_(s32) = G_CONSTANT i32 105
++    ; CHECK-NEXT: %c104:_(s32) = G_CONSTANT i32 104
++    ; CHECK-NEXT: %c103:_(s32) = G_CONSTANT i32 103
++    ; CHECK-NEXT: %c102:_(s32) = G_CONSTANT i32 102
++    ; CHECK-NEXT: %c101:_(s32) = G_CONSTANT i32 101
++    ; CHECK-NEXT: %c100:_(s32) = G_CONSTANT i32 100
++    ; CHECK-NEXT: %c99:_(s32) = G_CONSTANT i32 99
++    ; CHECK-NEXT: %c98:_(s32) = G_CONSTANT i32 98
++    ; CHECK-NEXT: %c97:_(s32) = G_CONSTANT i32 97
++    ; CHECK-NEXT: %c96:_(s32) = G_CONSTANT i32 96
++    ; CHECK-NEXT: %c95:_(s32) = G_CONSTANT i32 95
++    ; CHECK-NEXT: %c94:_(s32) = G_CONSTANT i32 94
++    ; CHECK-NEXT: %c93:_(s32) = G_CONSTANT i32 93
++    ; CHECK-NEXT: %c92:_(s32) = G_CONSTANT i32 92
++    ; CHECK-NEXT: %c91:_(s32) = G_CONSTANT i32 91
++    ; CHECK-NEXT: %c90:_(s32) = G_CONSTANT i32 90
++    ; CHECK-NEXT: %c89:_(s32) = G_CONSTANT i32 89
++    ; CHECK-NEXT: %c88:_(s32) = G_CONSTANT i32 88
++    ; CHECK-NEXT: %c87:_(s32) = G_CONSTANT i32 87
++    ; CHECK-NEXT: %c86:_(s32) = G_CONSTANT i32 86
++    ; CHECK-NEXT: %c85:_(s32) = G_CONSTANT i32 85
++    ; CHECK-NEXT: %c84:_(s32) = G_CONSTANT i32 84
++    ; CHECK-NEXT: %c83:_(s32) = G_CONSTANT i32 83
++    ; CHECK-NEXT: %c82:_(s32) = G_CONSTANT i32 82
++    ; CHECK-NEXT: %c81:_(s32) = G_CONSTANT i32 81
++    ; CHECK-NEXT: %c80:_(s32) = G_CONSTANT i32 80
++    ; CHECK-NEXT: %c79:_(s32) = G_CONSTANT i32 79
++    ; CHECK-NEXT: %c78:_(s32) = G_CONSTANT i32 78
++    ; CHECK-NEXT: %c77:_(s32) = G_CONSTANT i32 77
++    ; CHECK-NEXT: %c76:_(s32) = G_CONSTANT i32 76
++    ; CHECK-NEXT: %c75:_(s32) = G_CONSTANT i32 75
++    ; CHECK-NEXT: %c74:_(s32) = G_CONSTANT i32 74
++    ; CHECK-NEXT: %c73:_(s32) = G_CONSTANT i32 73
++    ; CHECK-NEXT: %c72:_(s32) = G_CONSTANT i32 72
++    ; CHECK-NEXT: %c71:_(s32) = G_CONSTANT i32 71
++    ; CHECK-NEXT: %c70:_(s32) = G_CONSTANT i32 70
++    ; CHECK-NEXT: %c69:_(s32) = G_CONSTANT i32 69
++    ; CHECK-NEXT: %c68:_(s32) = G_CONSTANT i32 68
++    ; CHECK-NEXT: %c67:_(s32) = G_CONSTANT i32 67
++    ; CHECK-NEXT: %c66:_(s32) = G_CONSTANT i32 66
++    ; CHECK-NEXT: %c65:_(s32) = G_CONSTANT i32 65
++    ; CHECK-NEXT: %c64:_(s32) = G_CONSTANT i32 64
++    ; CHECK-NEXT: %c63:_(s32) = G_CONSTANT i32 63
++    ; CHECK-NEXT: %c62:_(s32) = G_CONSTANT i32 62
++    ; CHECK-NEXT: %c61:_(s32) = G_CONSTANT i32 61
++    ; CHECK-NEXT: %c60:_(s32) = G_CONSTANT i32 60
++    ; CHECK-NEXT: %c59:_(s32) = G_CONSTANT i32 59
++    ; CHECK-NEXT: %c58:_(s32) = G_CONSTANT i32 58
++    ; CHECK-NEXT: %c57:_(s32) = G_CONSTANT i32 57
++    ; CHECK-NEXT: %c56:_(s32) = G_CONSTANT i32 56
++    ; CHECK-NEXT: %c55:_(s32) = G_CONSTANT i32 55
++    ; CHECK-NEXT: %c54:_(s32) = G_CONSTANT i32 54
++    ; CHECK-NEXT: %c53:_(s32) = G_CONSTANT i32 53
++    ; CHECK-NEXT: %c52:_(s32) = G_CONSTANT i32 52
++    ; CHECK-NEXT: %c51:_(s32) = G_CONSTANT i32 51
++    ; CHECK-NEXT: %c50:_(s32) = G_CONSTANT i32 50
++    ; CHECK-NEXT: %c49:_(s32) = G_CONSTANT i32 49
++    ; CHECK-NEXT: %c48:_(s32) = G_CONSTANT i32 48
++    ; CHECK-NEXT: %c47:_(s32) = G_CONSTANT i32 47
++    ; CHECK-NEXT: %c46:_(s32) = G_CONSTANT i32 46
++    ; CHECK-NEXT: %c45:_(s32) = G_CONSTANT i32 45
++    ; CHECK-NEXT: %c44:_(s32) = G_CONSTANT i32 44
++    ; CHECK-NEXT: %c43:_(s32) = G_CONSTANT i32 43
++    ; CHECK-NEXT: %c42:_(s32) = G_CONSTANT i32 42
++    ; CHECK-NEXT: %c41:_(s32) = G_CONSTANT i32 41
++    ; CHECK-NEXT: %c40:_(s32) = G_CONSTANT i32 40
++    ; CHECK-NEXT: %c39:_(s32) = G_CONSTANT i32 39
++    ; CHECK-NEXT: %c38:_(s32) = G_CONSTANT i32 38
++    ; CHECK-NEXT: %c37:_(s32) = G_CONSTANT i32 37
++    ; CHECK-NEXT: %c36:_(s32) = G_CONSTANT i32 36
++    ; CHECK-NEXT: %c35:_(s32) = G_CONSTANT i32 35
++    ; CHECK-NEXT: %c34:_(s32) = G_CONSTANT i32 34
++    ; CHECK-NEXT: %c33:_(s32) = G_CONSTANT i32 33
++    ; CHECK-NEXT: %c32:_(s32) = G_CONSTANT i32 32
++    ; CHECK-NEXT: %c31:_(s32) = G_CONSTANT i32 31
++    ; CHECK-NEXT: %c30:_(s32) = G_CONSTANT i32 30
++    ; CHECK-NEXT: %c29:_(s32) = G_CONSTANT i32 29
++    ; CHECK-NEXT: %c28:_(s32) = G_CONSTANT i32 28
++    ; CHECK-NEXT: %c27:_(s32) = G_CONSTANT i32 27
++    ; CHECK-NEXT: %c26:_(s32) = G_CONSTANT i32 26
++    ; CHECK-NEXT: %c25:_(s32) = G_CONSTANT i32 25
++    ; CHECK-NEXT: %c24:_(s32) = G_CONSTANT i32 24
++    ; CHECK-NEXT: %c23:_(s32) = G_CONSTANT i32 23
++    ; CHECK-NEXT: %c22:_(s32) = G_CONSTANT i32 22
++    ; CHECK-NEXT: %c21:_(s32) = G_CONSTANT i32 21
++    ; CHECK-NEXT: %c20:_(s32) = G_CONSTANT i32 20
++    ; CHECK-NEXT: %c19:_(s32) = G_CONSTANT i32 19
++    ; CHECK-NEXT: %c18:_(s32) = G_CONSTANT i32 18
++    ; CHECK-NEXT: %c17:_(s32) = G_CONSTANT i32 17
++    ; CHECK-NEXT: %c16:_(s32) = G_CONSTANT i32 16
++    ; CHECK-NEXT: %c15:_(s32) = G_CONSTANT i32 15
++    ; CHECK-NEXT: %c14:_(s32) = G_CONSTANT i32 14
++    ; CHECK-NEXT: %c13:_(s32) = G_CONSTANT i32 13
++    ; CHECK-NEXT: %c12:_(s32) = G_CONSTANT i32 12
++    ; CHECK-NEXT: %c11:_(s32) = G_CONSTANT i32 11
++    ; CHECK-NEXT: %c10:_(s32) = G_CONSTANT i32 10
++    ; CHECK-NEXT: %c9:_(s32) = G_CONSTANT i32 9
++    ; CHECK-NEXT: %c8:_(s32) = G_CONSTANT i32 8
++    ; CHECK-NEXT: %c7:_(s32) = G_CONSTANT i32 7
++    ; CHECK-NEXT: %c6:_(s32) = G_CONSTANT i32 6
++    ; CHECK-NEXT: %c5:_(s32) = G_CONSTANT i32 5
++    ; CHECK-NEXT: %c4:_(s32) = G_CONSTANT i32 4
++    ; CHECK-NEXT: %c3:_(s32) = G_CONSTANT i32 3
++    ; CHECK-NEXT: %c2:_(s32) = G_CONSTANT i32 2
++    ; CHECK-NEXT: %c1:_(s32) = G_CONSTANT i32 1
++    ; CHECK-NEXT: %c0:_(s32) = G_CONSTANT i32 0
++    ; CHECK-NEXT: %w0:_(<160 x s32>) = G_BUILD_VECTOR %c0(s32), %c1(s32), %c2(s32), %c3(s32), %c4(s32), %c5(s32), %c6(s32), %c7(s32), %c8(s32), %c9(s32), %c10(s32), %c11(s32), %c12(s32), %c13(s32), %c14(s32), %c15(s32), %c16(s32), %c17(s32), %c18(s32), %c19(s32), %c20(s32), %c21(s32), %c22(s32), %c23(s32), %c24(s32), %c25(s32), %c26(s32), %c27(s32), %c28(s32), %c29(s32), %c30(s32), %c31(s32), %c32(s32), %c33(s32), %c34(s32), %c35(s32), %c36(s32), %c37(s32), %c38(s32), %c39(s32), %c40(s32), %c41(s32), %c42(s32), %c43(s32), %c44(s32), %c45(s32), %c46(s32), %c47(s32), %c48(s32), %c49(s32), %c50(s32), %c51(s32), %c52(s32), %c53(s32), %c54(s32), %c55(s32), %c56(s32), %c57(s32), %c58(s32), %c59(s32), %c60(s32), %c61(s32), %c62(s32), %c63(s32), %c64(s32), %c65(s32), %c66(s32), %c67(s32), %c68(s32), %c69(s32), %c70(s32), %c71(s32), %c72(s32), %c73(s32), %c74(s32), %c75(s32), %c76(s32), %c77(s32), %c78(s32), %c79(s32), %c80(s32), %c81(s32), %c82(s32), %c83(s32), %c84(s32), %c85(s32), %c86(s32), %c87(s32), %c88(s32), %c89(s32), %c90(s32), %c91(s32), %c92(s32), %c93(s32), %c94(s32), %c95(s32), %c96(s32), %c97(s32), %c98(s32), %c99(s32), %c100(s32), %c101(s32), %c102(s32), %c103(s32), %c104(s32), %c105(s32), %c106(s32), %c107(s32), %c108(s32), %c109(s32), %c110(s32), %c111(s32), %c112(s32), %c113(s32), %c114(s32), %c115(s32), %c116(s32), %c117(s32), %c118(s32), %c119(s32), %c120(s32), %c121(s32), %c122(s32), %c123(s32), %c124(s32), %c125(s32), %c126(s32), %c127(s32), %c128(s32), %c129(s32), %c130(s32), %c131(s32), %c132(s32), %c133(s32), %c134(s32), %c135(s32), %c136(s32), %c137(s32), %c138(s32), %c139(s32), %c140(s32), %c141(s32), %c142(s32), %c143(s32), %c144(s32), %c145(s32), %c146(s32), %c147(s32), %c148(s32), %c149(s32), %c150(s32), %c151(s32), %c152(s32), %c153(s32), %c154(s32), %c155(s32), %c156(s32), %c157(s32), %c158(s32), %c159(s32)
++    ; CHECK-NEXT: %w1:_(<160 x s32>) = G_BUILD_VECTOR %c159(s32), %c158(s32), %c157(s32), %c156(s32), %c155(s32), %c154(s32), %c153(s32), %c152(s32), %c151(s32), %c150(s32), %c149(s32), %c148(s32), %c147(s32), %c146(s32), %c145(s32), %c144(s32), %c143(s32), %c142(s32), %c141(s32), %c140(s32), %c139(s32), %c138(s32), %c137(s32), %c136(s32), %c135(s32), %c134(s32), %c133(s32), %c132(s32), %c131(s32), %c130(s32), %c129(s32), %c128(s32), %c127(s32), %c126(s32), %c125(s32), %c124(s32), %c123(s32), %c122(s32), %c121(s32), %c120(s32), %c119(s32), %c118(s32), %c117(s32), %c116(s32), %c115(s32), %c114(s32), %c113(s32), %c112(s32), %c111(s32), %c110(s32), %c109(s32), %c108(s32), %c107(s32), %c106(s32), %c105(s32), %c104(s32), %c103(s32), %c102(s32), %c101(s32), %c100(s32), %c99(s32), %c98(s32), %c97(s32), %c96(s32), %c95(s32), %c94(s32), %c93(s32), %c92(s32), %c91(s32), %c90(s32), %c89(s32), %c88(s32), %c87(s32), %c86(s32), %c85(s32), %c84(s32), %c83(s32), %c82(s32), %c81(s32), %c80(s32), %c79(s32), %c78(s32), %c77(s32), %c76(s32), %c75(s32), %c74(s32), %c73(s32), %c72(s32), %c71(s32), %c70(s32), %c69(s32), %c68(s32), %c67(s32), %c66(s32), %c65(s32), %c64(s32), %c63(s32), %c62(s32), %c61(s32), %c60(s32), %c59(s32), %c58(s32), %c57(s32), %c56(s32), %c55(s32), %c54(s32), %c53(s32), %c52(s32), %c51(s32), %c50(s32), %c49(s32), %c48(s32), %c47(s32), %c46(s32), %c45(s32), %c44(s32), %c43(s32), %c42(s32), %c41(s32), %c40(s32), %c39(s32), %c38(s32), %c37(s32), %c36(s32), %c35(s32), %c34(s32), %c33(s32), %c32(s32), %c31(s32), %c30(s32), %c29(s32), %c28(s32), %c27(s32), %c26(s32), %c25(s32), %c24(s32), %c23(s32), %c22(s32), %c21(s32), %c20(s32), %c19(s32), %c18(s32), %c17(s32), %c16(s32), %c15(s32), %c14(s32), %c13(s32), %c12(s32), %c11(s32), %c10(s32), %c9(s32), %c8(s32), %c7(s32), %c6(s32), %c5(s32), %c4(s32), %c3(s32), %c2(s32), %c1(s32), %c0(s32)
++    ; CHECK-NEXT: G_STORE %w0(<160 x s32>), %ptr(p0) :: (store (<160 x s32>), align 1024)
++    ; CHECK-NEXT: G_STORE %w1(<160 x s32>), %ptr(p0) :: (store (<160 x s32>), align 1024)
++    ; CHECK-NEXT: %d7:_(s32) = G_CONSTANT i32 2007
++    ; CHECK-NEXT: G_STORE %d7(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: %d5:_(s32) = G_CONSTANT i32 2005
++    ; CHECK-NEXT: G_STORE %d5(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d2(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: %d4:_(s32) = G_CONSTANT i32 2004
++    ; CHECK-NEXT: G_STORE %d4(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: %d6:_(s32) = G_CONSTANT i32 2006
++    ; CHECK-NEXT: G_STORE %d6(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d0(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d4(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d6(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d3(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d7(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: G_STORE %d5(s32), %ptr(p0) :: (store (s32))
++    ; CHECK-NEXT: RET_ReallyLR
++    %ptr:_(p0) = COPY $x0
++    %d0:_(s32) = G_CONSTANT i32 2000
++    %d1:_(s32) = G_CONSTANT i32 2001
++    %d2:_(s32) = G_CONSTANT i32 2002
++    %d3:_(s32) = G_CONSTANT i32 2003
++    %d4:_(s32) = G_CONSTANT i32 2004
++    %d5:_(s32) = G_CONSTANT i32 2005
++    %d6:_(s32) = G_CONSTANT i32 2006
++    %d7:_(s32) = G_CONSTANT i32 2007
++    %k:_(s64) = G_CONSTANT i64 4096
++    %c0:_(s32) = G_CONSTANT i32 0
++    %c1:_(s32) = G_CONSTANT i32 1
++    %c2:_(s32) = G_CONSTANT i32 2
++    %c3:_(s32) = G_CONSTANT i32 3
++    %c4:_(s32) = G_CONSTANT i32 4
++    %c5:_(s32) = G_CONSTANT i32 5
++    %c6:_(s32) = G_CONSTANT i32 6
++    %c7:_(s32) = G_CONSTANT i32 7
++    %c8:_(s32) = G_CONSTANT i32 8
++    %c9:_(s32) = G_CONSTANT i32 9
++    %c10:_(s32) = G_CONSTANT i32 10
++    %c11:_(s32) = G_CONSTANT i32 11
++    %c12:_(s32) = G_CONSTANT i32 12
++    %c13:_(s32) = G_CONSTANT i32 13
++    %c14:_(s32) = G_CONSTANT i32 14
++    %c15:_(s32) = G_CONSTANT i32 15
++    %c16:_(s32) = G_CONSTANT i32 16
++    %c17:_(s32) = G_CONSTANT i32 17
++    %c18:_(s32) = G_CONSTANT i32 18
++    %c19:_(s32) = G_CONSTANT i32 19
++    %c20:_(s32) = G_CONSTANT i32 20
++    %c21:_(s32) = G_CONSTANT i32 21
++    %c22:_(s32) = G_CONSTANT i32 22
++    %c23:_(s32) = G_CONSTANT i32 23
++    %c24:_(s32) = G_CONSTANT i32 24
++    %c25:_(s32) = G_CONSTANT i32 25
++    %c26:_(s32) = G_CONSTANT i32 26
++    %c27:_(s32) = G_CONSTANT i32 27
++    %c28:_(s32) = G_CONSTANT i32 28
++    %c29:_(s32) = G_CONSTANT i32 29
++    %c30:_(s32) = G_CONSTANT i32 30
++    %c31:_(s32) = G_CONSTANT i32 31
++    %c32:_(s32) = G_CONSTANT i32 32
++    %c33:_(s32) = G_CONSTANT i32 33
++    %c34:_(s32) = G_CONSTANT i32 34
++    %c35:_(s32) = G_CONSTANT i32 35
++    %c36:_(s32) = G_CONSTANT i32 36
++    %c37:_(s32) = G_CONSTANT i32 37
++    %c38:_(s32) = G_CONSTANT i32 38
++    %c39:_(s32) = G_CONSTANT i32 39
++    %c40:_(s32) = G_CONSTANT i32 40
++    %c41:_(s32) = G_CONSTANT i32 41
++    %c42:_(s32) = G_CONSTANT i32 42
++    %c43:_(s32) = G_CONSTANT i32 43
++    %c44:_(s32) = G_CONSTANT i32 44
++    %c45:_(s32) = G_CONSTANT i32 45
++    %c46:_(s32) = G_CONSTANT i32 46
++    %c47:_(s32) = G_CONSTANT i32 47
++    %c48:_(s32) = G_CONSTANT i32 48
++    %c49:_(s32) = G_CONSTANT i32 49
++    %c50:_(s32) = G_CONSTANT i32 50
++    %c51:_(s32) = G_CONSTANT i32 51
++    %c52:_(s32) = G_CONSTANT i32 52
++    %c53:_(s32) = G_CONSTANT i32 53
++    %c54:_(s32) = G_CONSTANT i32 54
++    %c55:_(s32) = G_CONSTANT i32 55
++    %c56:_(s32) = G_CONSTANT i32 56
++    %c57:_(s32) = G_CONSTANT i32 57
++    %c58:_(s32) = G_CONSTANT i32 58
++    %c59:_(s32) = G_CONSTANT i32 59
++    %c60:_(s32) = G_CONSTANT i32 60
++    %c61:_(s32) = G_CONSTANT i32 61
++    %c62:_(s32) = G_CONSTANT i32 62
++    %c63:_(s32) = G_CONSTANT i32 63
++    %c64:_(s32) = G_CONSTANT i32 64
++    %c65:_(s32) = G_CONSTANT i32 65
++    %c66:_(s32) = G_CONSTANT i32 66
++    %c67:_(s32) = G_CONSTANT i32 67
++    %c68:_(s32) = G_CONSTANT i32 68
++    %c69:_(s32) = G_CONSTANT i32 69
++    %c70:_(s32) = G_CONSTANT i32 70
++    %c71:_(s32) = G_CONSTANT i32 71
++    %c72:_(s32) = G_CONSTANT i32 72
++    %c73:_(s32) = G_CONSTANT i32 73
++    %c74:_(s32) = G_CONSTANT i32 74
++    %c75:_(s32) = G_CONSTANT i32 75
++    %c76:_(s32) = G_CONSTANT i32 76
++    %c77:_(s32) = G_CONSTANT i32 77
++    %c78:_(s32) = G_CONSTANT i32 78
++    %c79:_(s32) = G_CONSTANT i32 79
++    %c80:_(s32) = G_CONSTANT i32 80
++    %c81:_(s32) = G_CONSTANT i32 81
++    %c82:_(s32) = G_CONSTANT i32 82
++    %c83:_(s32) = G_CONSTANT i32 83
++    %c84:_(s32) = G_CONSTANT i32 84
++    %c85:_(s32) = G_CONSTANT i32 85
++    %c86:_(s32) = G_CONSTANT i32 86
++    %c87:_(s32) = G_CONSTANT i32 87
++    %c88:_(s32) = G_CONSTANT i32 88
++    %c89:_(s32) = G_CONSTANT i32 89
++    %c90:_(s32) = G_CONSTANT i32 90
++    %c91:_(s32) = G_CONSTANT i32 91
++    %c92:_(s32) = G_CONSTANT i32 92
++    %c93:_(s32) = G_CONSTANT i32 93
++    %c94:_(s32) = G_CONSTANT i32 94
++    %c95:_(s32) = G_CONSTANT i32 95
++    %c96:_(s32) = G_CONSTANT i32 96
++    %c97:_(s32) = G_CONSTANT i32 97
++    %c98:_(s32) = G_CONSTANT i32 98
++    %c99:_(s32) = G_CONSTANT i32 99
++    %c100:_(s32) = G_CONSTANT i32 100
++    %c101:_(s32) = G_CONSTANT i32 101
++    %c102:_(s32) = G_CONSTANT i32 102
++    %c103:_(s32) = G_CONSTANT i32 103
++    %c104:_(s32) = G_CONSTANT i32 104
++    %c105:_(s32) = G_CONSTANT i32 105
++    %c106:_(s32) = G_CONSTANT i32 106
++    %c107:_(s32) = G_CONSTANT i32 107
++    %c108:_(s32) = G_CONSTANT i32 108
++    %c109:_(s32) = G_CONSTANT i32 109
++    %c110:_(s32) = G_CONSTANT i32 110
++    %c111:_(s32) = G_CONSTANT i32 111
++    %c112:_(s32) = G_CONSTANT i32 112
++    %c113:_(s32) = G_CONSTANT i32 113
++    %c114:_(s32) = G_CONSTANT i32 114
++    %c115:_(s32) = G_CONSTANT i32 115
++    %c116:_(s32) = G_CONSTANT i32 116
++    %c117:_(s32) = G_CONSTANT i32 117
++    %c118:_(s32) = G_CONSTANT i32 118
++    %c119:_(s32) = G_CONSTANT i32 119
++    %c120:_(s32) = G_CONSTANT i32 120
++    %c121:_(s32) = G_CONSTANT i32 121
++    %c122:_(s32) = G_CONSTANT i32 122
++    %c123:_(s32) = G_CONSTANT i32 123
++    %c124:_(s32) = G_CONSTANT i32 124
++    %c125:_(s32) = G_CONSTANT i32 125
++    %c126:_(s32) = G_CONSTANT i32 126
++    %c127:_(s32) = G_CONSTANT i32 127
++    %c128:_(s32) = G_CONSTANT i32 128
++    %c129:_(s32) = G_CONSTANT i32 129
++    %c130:_(s32) = G_CONSTANT i32 130
++    %c131:_(s32) = G_CONSTANT i32 131
++    %c132:_(s32) = G_CONSTANT i32 132
++    %c133:_(s32) = G_CONSTANT i32 133
++    %c134:_(s32) = G_CONSTANT i32 134
++    %c135:_(s32) = G_CONSTANT i32 135
++    %c136:_(s32) = G_CONSTANT i32 136
++    %c137:_(s32) = G_CONSTANT i32 137
++    %c138:_(s32) = G_CONSTANT i32 138
++    %c139:_(s32) = G_CONSTANT i32 139
++    %c140:_(s32) = G_CONSTANT i32 140
++    %c141:_(s32) = G_CONSTANT i32 141
++    %c142:_(s32) = G_CONSTANT i32 142
++    %c143:_(s32) = G_CONSTANT i32 143
++    %c144:_(s32) = G_CONSTANT i32 144
++    %c145:_(s32) = G_CONSTANT i32 145
++    %c146:_(s32) = G_CONSTANT i32 146
++    %c147:_(s32) = G_CONSTANT i32 147
++    %c148:_(s32) = G_CONSTANT i32 148
++    %c149:_(s32) = G_CONSTANT i32 149
++    %c150:_(s32) = G_CONSTANT i32 150
++    %c151:_(s32) = G_CONSTANT i32 151
++    %c152:_(s32) = G_CONSTANT i32 152
++    %c153:_(s32) = G_CONSTANT i32 153
++    %c154:_(s32) = G_CONSTANT i32 154
++    %c155:_(s32) = G_CONSTANT i32 155
++    %c156:_(s32) = G_CONSTANT i32 156
++    %c157:_(s32) = G_CONSTANT i32 157
++    %c158:_(s32) = G_CONSTANT i32 158
++    %c159:_(s32) = G_CONSTANT i32 159
++    %p:_(p0) = G_INTTOPTR %k(s64)
++    %far:_(s32) = G_CONSTANT i32 -1
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %d3(s32), %ptr(p0) :: (store (s32))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %d1(s32), %ptr(p0) :: (store (s32))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %d2(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d1(s32), %ptr(p0) :: (store (s32))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %d0(s32), %ptr(p0) :: (store (s32))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %ptr(p0), %ptr(p0) :: (store (p0))
++    G_STORE %far(s32), %p(p0) :: (store (s32))
++    %w0:_(<160 x s32>) = G_BUILD_VECTOR %c0(s32), %c1(s32), %c2(s32), %c3(s32), %c4(s32), %c5(s32), %c6(s32), %c7(s32), %c8(s32), %c9(s32), %c10(s32), %c11(s32), %c12(s32), %c13(s32), %c14(s32), %c15(s32), %c16(s32), %c17(s32), %c18(s32), %c19(s32), %c20(s32), %c21(s32), %c22(s32), %c23(s32), %c24(s32), %c25(s32), %c26(s32), %c27(s32), %c28(s32), %c29(s32), %c30(s32), %c31(s32), %c32(s32), %c33(s32), %c34(s32), %c35(s32), %c36(s32), %c37(s32), %c38(s32), %c39(s32), %c40(s32), %c41(s32), %c42(s32), %c43(s32), %c44(s32), %c45(s32), %c46(s32), %c47(s32), %c48(s32), %c49(s32), %c50(s32), %c51(s32), %c52(s32), %c53(s32), %c54(s32), %c55(s32), %c56(s32), %c57(s32), %c58(s32), %c59(s32), %c60(s32), %c61(s32), %c62(s32), %c63(s32), %c64(s32), %c65(s32), %c66(s32), %c67(s32), %c68(s32), %c69(s32), %c70(s32), %c71(s32), %c72(s32), %c73(s32), %c74(s32), %c75(s32), %c76(s32), %c77(s32), %c78(s32), %c79(s32), %c80(s32), %c81(s32), %c82(s32), %c83(s32), %c84(s32), %c85(s32), %c86(s32), %c87(s32), %c88(s32), %c89(s32), %c90(s32), %c91(s32), %c92(s32), %c93(s32), %c94(s32), %c95(s32), %c96(s32), %c97(s32), %c98(s32), %c99(s32), %c100(s32), %c101(s32), %c102(s32), %c103(s32), %c104(s32), %c105(s32), %c106(s32), %c107(s32), %c108(s32), %c109(s32), %c110(s32), %c111(s32), %c112(s32), %c113(s32), %c114(s32), %c115(s32), %c116(s32), %c117(s32), %c118(s32), %c119(s32), %c120(s32), %c121(s32), %c122(s32), %c123(s32), %c124(s32), %c125(s32), %c126(s32), %c127(s32), %c128(s32), %c129(s32), %c130(s32), %c131(s32), %c132(s32), %c133(s32), %c134(s32), %c135(s32), %c136(s32), %c137(s32), %c138(s32), %c139(s32), %c140(s32), %c141(s32), %c142(s32), %c143(s32), %c144(s32), %c145(s32), %c146(s32), %c147(s32), %c148(s32), %c149(s32), %c150(s32), %c151(s32), %c152(s32), %c153(s32), %c154(s32), %c155(s32), %c156(s32), %c157(s32), %c158(s32), %c159(s32)
++    %w1:_(<160 x s32>) = G_BUILD_VECTOR %c159(s32), %c158(s32), %c157(s32), %c156(s32), %c155(s32), %c154(s32), %c153(s32), %c152(s32), %c151(s32), %c150(s32), %c149(s32), %c148(s32), %c147(s32), %c146(s32), %c145(s32), %c144(s32), %c143(s32), %c142(s32), %c141(s32), %c140(s32), %c139(s32), %c138(s32), %c137(s32), %c136(s32), %c135(s32), %c134(s32), %c133(s32), %c132(s32), %c131(s32), %c130(s32), %c129(s32), %c128(s32), %c127(s32), %c126(s32), %c125(s32), %c124(s32), %c123(s32), %c122(s32), %c121(s32), %c120(s32), %c119(s32), %c118(s32), %c117(s32), %c116(s32), %c115(s32), %c114(s32), %c113(s32), %c112(s32), %c111(s32), %c110(s32), %c109(s32), %c108(s32), %c107(s32), %c106(s32), %c105(s32), %c104(s32), %c103(s32), %c102(s32), %c101(s32), %c100(s32), %c99(s32), %c98(s32), %c97(s32), %c96(s32), %c95(s32), %c94(s32), %c93(s32), %c92(s32), %c91(s32), %c90(s32), %c89(s32), %c88(s32), %c87(s32), %c86(s32), %c85(s32), %c84(s32), %c83(s32), %c82(s32), %c81(s32), %c80(s32), %c79(s32), %c78(s32), %c77(s32), %c76(s32), %c75(s32), %c74(s32), %c73(s32), %c72(s32), %c71(s32), %c70(s32), %c69(s32), %c68(s32), %c67(s32), %c66(s32), %c65(s32), %c64(s32), %c63(s32), %c62(s32), %c61(s32), %c60(s32), %c59(s32), %c58(s32), %c57(s32), %c56(s32), %c55(s32), %c54(s32), %c53(s32), %c52(s32), %c51(s32), %c50(s32), %c49(s32), %c48(s32), %c47(s32), %c46(s32), %c45(s32), %c44(s32), %c43(s32), %c42(s32), %c41(s32), %c40(s32), %c39(s32), %c38(s32), %c37(s32), %c36(s32), %c35(s32), %c34(s32), %c33(s32), %c32(s32), %c31(s32), %c30(s32), %c29(s32), %c28(s32), %c27(s32), %c26(s32), %c25(s32), %c24(s32), %c23(s32), %c22(s32), %c21(s32), %c20(s32), %c19(s32), %c18(s32), %c17(s32), %c16(s32), %c15(s32), %c14(s32), %c13(s32), %c12(s32), %c11(s32), %c10(s32), %c9(s32), %c8(s32), %c7(s32), %c6(s32), %c5(s32), %c4(s32), %c3(s32), %c2(s32), %c1(s32), %c0(s32)
++    G_STORE %w0(<160 x s32>), %ptr(p0) :: (store (<160 x s32>))
++    G_STORE %w1(<160 x s32>), %ptr(p0) :: (store (<160 x s32>))
++    G_STORE %d7(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d5(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d2(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d4(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d6(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d0(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d4(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d6(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d3(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d7(s32), %ptr(p0) :: (store (s32))
++    G_STORE %d5(s32), %ptr(p0) :: (store (s32))
++    RET_ReallyLR
++
++...
