@@ -51,13 +51,13 @@ command (`-fsyntax-only`, `-emit-llvm-only -disable-llvm-passes`, `-emit-llvm-on
 
 ## Sampling and statistics
 
-- Rounds: each round runs every case once per toolchain, back to back. Toolchain order alternates between rounds and
-  cases, so slow drift affects both sides equally.
+- Rounds: each round runs every case once per toolchain, back to back. Toolchain order rotates between rounds and
+  cases, so slow drift affects all sides equally.
 - Per sample the harness records wall time, user+system CPU time, instructions retired, cycles and peak memory
   footprint, read from `proc_pid_rusage` before the child is reaped.
 - Reports give n, p50, p95 and minimum wall time, a noise figure (median absolute deviation over median), and p50 of
   CPU time, instructions and peak memory. Raw per-sample values are archived in `bench/results/<run>/raw.json`.
-- A candidate is compared with paired samples: the median of per-round relative differences with a bootstrap 95%
+- Every toolchain after the first is compared with the first by paired samples: the median of per-round relative differences with a bootstrap 95%
   interval (2000 resamples, fixed seed). The verdict is `faster` or `slower` only when the whole interval is on one
   side of zero; otherwise it is `noise`.
 - Backend-only cases feed every toolchain the same bitcode, produced once by the baseline clang.
@@ -70,6 +70,38 @@ A run is marked **contended** when the 1-minute load average exceeds a quarter o
 and CPU time from a contended run are not a clean baseline. Instructions retired and peak memory are still
 comparable between runs, so they are the primary compile-time evidence on a busy host.
 
+## Controls
+
+The peak memory footprint of a process depends on more than the code that it runs. Copies of the baseline `llc`
+that differ in nothing but their code signature (`codesign --force --sign - --identifier NAME`) do not all start
+with the same footprint, and neither do copies of the baseline `clang` compile with the same one:
+
+| measurement | baseline | copies of the baseline, signed again |
+|---|--:|--:|
+| `llc --version`, peak footprint, median of 80 runs | 2480 KiB | 2480 KiB for four copies, 2496 KiB for four |
+| `clang -O2 -c corpus/kernels/hashmap.c`, peak footprint, median of 30 runs | 685 pages of 16 KiB | 695, 697, 697 and 697 pages |
+
+An unchanged copy of the baseline at another path starts with the baseline's footprint. In a process that is
+stopped after startup, the regions that differ are those of the system allocator (`vmmap --summary`). The cause
+was not looked for further. What matters here is that the difference is fixed for a file: more samples do not
+remove it and the bootstrap interval does not cover it, so a paired run reports it as `slower` or `faster` with a
+narrow interval, for a candidate whose code allocates nothing more. In the first paired run of a candidate that
+changed one function of the backend, 59 of 271 cases had such a verdict for peak memory, among them cases that
+never run the changed function and cases that run no compiler at all.
+
+So:
+
+- `toolchain/control.sh` makes a control toolchain: the baseline's binaries, signed again. Run it as a third
+  toolchain of a paired run. The report counts the verdicts of every toolchain; what a control shows against the
+  baseline is what another file of the same code shows.
+- A verdict for a candidate counts as an effect of its change only where controls do not show the same. For a
+  case in doubt, make more controls (`toolchain/control.sh 2`, ...) and measure that case with all of them.
+- A difference in peak memory that a change is expected to make (a new table, a larger buffer) is measured
+  directly on the workload that allocates it, with enough paired runs to see it beside the spread of the controls.
+- Instructions retired have a second mode, about 1% above the first, that comes and goes with the state of the
+  host. It mostly hits all toolchains of a round alike, so paired differences remove most of it, but a median of
+  unpaired samples can land in either mode.
+
 ## Commands
 
 ```sh
@@ -77,9 +109,26 @@ BASE=~/.cache/zllvm/build/llvmorg-23.1.8-release/bin
 tools/smoke.py --cc base=$BASE --cc apple=$(xcrun -f clang)          # correctness first
 tools/zbench.py run --tc base=$BASE --rounds 10 --label baseline       # baseline capture
 tools/zbench.py run --tc base=$BASE --tc cand=<candidate bin dir>      # paired comparison
+toolchain/control.sh && tools/zbench.py run --tc base=$BASE --tc cand=<candidate bin dir> \
+    --tc control=~/.cache/zllvm/build/llvmorg-23.1.8-control/bin       # paired comparison with a control
 tools/objdiff.py --tc base=$BASE --tc cand=<candidate bin dir> --llvm 'llvm/lib/Support/*.cpp'   # identical objects
+tools/litdiff.py --tc base=$BASE --tc cand=<candidate bin dir> llvm/test/CodeGen/AArch64   # LLVM's own tests
 tools/zbench.py run --tc base=$BASE --suite tu --rounds 3              # large files from the LLVM tree
 tools/zbench.py report bench/results/<run>/raw.json                    # re-render a report
+```
+
+## LLVM's own tests
+
+`tools/litdiff.py` runs `llvm-lit` of each build on the tests of the tree that build came from and compares the
+results test by test. A candidate must not make any test worse, and tests that its patches add must pass. Tests
+that need tools outside the build (`llvm-mc`, `llvm-readelf` and others) fail in both builds and are only counted.
+
+Release builds have no assertions, so a second candidate build with assertions runs the same tests:
+
+```sh
+ZLLVM_ASSERTIONS=ON ZLLVM_TARGETS='llc opt FileCheck not count llvm-as llvm-dis llvm-mc llvm-objdump llvm-readobj llvm-dwarfdump llvm-nm split-file llvm-config' \
+  toolchain/candidate.sh build      # goes to ~/.cache/zllvm/build/<tag>-candidate-asserts; never measure it
+tools/litdiff.py --tc base=$BASE --tc asserts=~/.cache/zllvm/build/llvmorg-23.1.8-candidate-asserts/bin llvm/test/CodeGen/AArch64
 ```
 
 ## Profiling

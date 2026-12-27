@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Paired benchmark harness for ZLLVM toolchains.
 
-  tools/zbench.py run --tc base=<bindir> [--tc cand=<bindir>] [--suite startup,micro,kernels,tu] [--rounds 10] [--label NAME]
+  tools/zbench.py run --tc base=<bindir> [--tc cand=<bindir> [--tc control=<bindir>]] [--suite startup,micro,kernels,tu]
+                      [--only PROGRAM] [--case REGEX] [--rounds 10] [--label NAME]
   tools/zbench.py report bench/results/<run>/raw.json
 
 Protocol. Every sample is a fresh process (or a fixed sequence of fresh
 processes) with its outputs deleted first; nothing is cached between samples
 (no compiler daemon, module cache, precompiled header or compiler cache).
 Within a round each case runs once per toolchain, back to back, and the order
-of the toolchains alternates between rounds, so drift hits both sides. Round 0
+of the toolchains rotates between rounds, so drift hits all sides. Every
+toolchain after the first is compared with the first. Round 0
 is a warm-up and is excluded from statistics: it absorbs first-touch page-ins,
 so the reported numbers are "process-cold, page-cache-warm". Disk-cold numbers
 need a purge of the page cache and are not produced here.
@@ -42,6 +44,7 @@ RUSAGE_INFO_V4 = 4
 # struct rusage_info_v4 (<sys/resource.h>): 16-byte uuid, then 64-bit fields; indices of the ones used.
 RI_FIELDS, RI_PEAK_FOOTPRINT, RI_INSTRUCTIONS, RI_CYCLES = 35, 28, 29, 30
 METRICS = ("wall", "cpu", "instr", "peak")
+COMPARED = {"wall": "wall", "instr": "instructions", "peak": "peak memory"}   # metrics of the paired comparison
 LLVM_TUS = ["llvm/lib/Support/APInt.cpp", "llvm/lib/Support/CommandLine.cpp", "llvm/lib/IR/Verifier.cpp",
             "llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp"]
 LINK_PROGRAMS = ("link", "cxx", "containers")
@@ -240,13 +243,18 @@ def run(args):
         cases += program_cases(tcs, progs, work, sizes, "kernels" in suites, "phases" in suites)
     if "tu" in suites:
         cases += tu_cases(tcs, work, "phases" in suites)
+    if args.case:
+        cases = [case for case in cases if args.case.search(case.name)]
+        if not cases:
+            raise SystemExit(f"error: no case matches {args.case.pattern!r}")
     samples = {case.name: {tc: [] for tc in case.cmds} for case in cases}
     loads = []
     for rnd in range(args.rounds + 1):
         loads.append(os.getloadavg()[0])
         for index, case in enumerate(cases):
             order = [tc.name for tc in tcs if tc.name in case.cmds]
-            for tc_name in order[::-1] if (rnd + index) % 2 else order:
+            first = (rnd + index) % len(order)
+            for tc_name in order[first:] + order[:first]:
                 got = case.sample(tc_name, str(work / "sample"))
                 if rnd:   # round 0 is the warm-up
                     samples[case.name][tc_name].append(got)
@@ -287,6 +295,8 @@ def render(data):
     cores, peak_load = meta["host"]["cores"], max([meta["load_start"][0], meta["load_end"][0], *meta["load_per_round"]])
     contended = peak_load > cores / 4
     names = list(meta["toolchains"])
+    deltas = {(case, cand, metric): paired_delta(per[names[0]][metric], per[cand][metric]) for case, per in data["samples"].items()
+              for cand in names[1:] if names[0] in per and cand in per for metric in COMPARED}
     lines += [f"# Benchmark run {meta['started']}", "",
               f"- Host: {meta['host']['model']}, {meta['host']['cpu']}, {cores} cores, {meta['host']['memory_gib']} GiB, macOS {meta['host']['os']}",
               f"- Xcode: {meta['host']['xcode']}; SDK: `{meta['host']['sdk']}`; system linker: {meta['host']['linker']}",
@@ -300,6 +310,16 @@ def render(data):
                   "> are not a clean baseline. Instructions retired and peak memory are still comparable between runs.", ""]
     lines += ["Units: wall and CPU in milliseconds, instructions in millions, peak memory footprint in MiB. `noise` is the median",
               "absolute deviation of wall time as a percentage of its median.", ""]
+    if deltas:
+        lines += [f"## Verdicts against `{names[0]}`", "",
+                  "Cases by verdict of the paired comparison. A control (`toolchain/control.sh`) is the baseline's code under another",
+                  "code signature: what a control shows too is not an effect of a change.", "",
+                  "| toolchain | metric | cases | faster | noise | slower |", "|---|---|--:|--:|--:|--:|"]
+        for cand in names[1:]:
+            for metric, title in COMPARED.items():
+                got = [d[3] for (_, tc, m), d in deltas.items() if tc == cand and m == metric and d]
+                lines.append(f"| {cand} | {title} | {len(got)} | {got.count('faster')} | {got.count('noise')} | {got.count('slower')} |")
+        lines.append("")
     groups = {}
     for case in data["samples"]:
         groups.setdefault(case.split("/")[0], []).append(case)
@@ -316,17 +336,13 @@ def render(data):
                 lines.append(f"| {case.split('/', 1)[1]} | {len(s['wall'])} | {med:.2f} | {pct(s['wall'], 0.95):.2f} | {min(s['wall']):.2f} | {mad:.1f}% | "
                              f"{statistics.median(s['cpu']):.2f} | {statistics.median(s['instr']):.2f} | {statistics.median(s['peak']):.1f} |")
             lines.append("")
-        if len(names) == 2:
-            base, cand = names
-            rows = [c for c in members if base in data["samples"][c] and cand in data["samples"][c]]
+        for cand in names[1:]:
+            rows = [c for c in members if (c, cand, "wall") in deltas]
             if rows:
-                lines += [f"Paired `{cand}` against `{base}` (median of per-round differences, bootstrap 95% interval):", "",
-                          "| case | wall | instructions | peak memory |", "|---|---|---|---|"]
+                lines += [f"Paired `{cand}` against `{names[0]}` (median of per-round differences, bootstrap 95% interval):", "",
+                          "| case | " + " | ".join(COMPARED.values()) + " |", "|---|---|---|---|"]
                 for case in rows:
-                    cells = []
-                    for metric in ("wall", "instr", "peak"):
-                        d = paired_delta(data["samples"][case][base][metric], data["samples"][case][cand][metric])
-                        cells.append(f"{d[0]:+.2f}% [{d[1]:+.2f}, {d[2]:+.2f}] {d[3]}" if d else "n/a")
+                    cells = [f"{d[0]:+.2f}% [{d[1]:+.2f}, {d[2]:+.2f}] {d[3]}" if d else "n/a" for d in (deltas[case, cand, metric] for metric in COMPARED)]
                     lines.append(f"| {case.split('/', 1)[1]} | " + " | ".join(cells) + " |")
                 lines.append("")
     for tc in names:
@@ -350,22 +366,28 @@ def render(data):
     return "\n".join(lines)
 
 
+def pattern(text):
+    try:
+        return re.compile(text)
+    except re.error as err:
+        raise argparse.ArgumentTypeError(f"not a regular expression: {err}") from None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--tc", action="append", required=True, metavar="NAME=BINDIR", help="toolchain; the first is the baseline, a second is the candidate")
+    r.add_argument("--tc", action="append", required=True, metavar="NAME=BINDIR", help="toolchain; the first is the baseline, the others are compared with it")
     r.add_argument("--suite", default="startup,micro,kernels", help="comma list of: startup, micro, kernels, tu; add phases for per-phase cases")
     r.add_argument("--rounds", type=int, default=10)
     r.add_argument("--only", action="append", help="corpus program name; repeatable")
+    r.add_argument("--case", type=pattern, metavar="REGEX", help="only the cases whose name matches, e.g. '^backend/blake3/O0g$'")
     r.add_argument("--label", default="baseline")
     r.add_argument("--keep-work", action="store_true", help="keep the work directory, e.g. to profile llc on the bitcode inputs")
     p = sub.add_parser("report")
     p.add_argument("raw", type=pathlib.Path)
     args = ap.parse_args()
     if args.command == "run":
-        if len(args.tc) > 2:
-            raise SystemExit("error: at most two toolchains (baseline and candidate)")
         run(args)
     else:
         print(render(json.loads(args.raw.read_text())))
