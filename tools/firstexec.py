@@ -28,6 +28,8 @@ def main():
     ap.add_argument("--tc", default=f"base={corpus.baseline_build() / 'bin'}", metavar="NAME=BINDIR")
     ap.add_argument("--rounds", type=int, default=9)
     args = ap.parse_args()
+    if not 2 <= args.rounds <= 10000:
+        ap.error("rounds must be between 2 and 10000")
     tc = corpus.Toolchain(args.tc)
     linkers = [("ld", [])] + ([("ld64.lld", ["-fuse-ld=lld"])] if tc.tool("ld64.lld") else [])
     print(f"{tc.version()}; {args.rounds - 1} measured rounds per row; wall ms, median (first-run samples in brackets)\n")

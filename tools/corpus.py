@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 
@@ -37,14 +38,17 @@ def sdk():
 
 
 def sha256(path):
-    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    with pathlib.Path(path).open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 class Toolchain:
     """A directory with clang; llc, ld64.lld and llvm-dwarfdump are optional siblings."""
 
     def __init__(self, spec):
-        self.name, _, where = spec.partition("=")
+        self.name, separator, where = spec.partition("=")
+        if not separator or not where or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", self.name):
+            raise SystemExit("error: toolchain must be NAME=CLANG_OR_BINDIR (safe name, nonempty path)")
         path = pathlib.Path(where).expanduser().resolve()
         self.bin = path if path.is_dir() else path.parent
         self.clang = str(self.bin / "clang")
@@ -62,6 +66,13 @@ class Toolchain:
         """Keeps the location of the toolchain's own headers out of debug info, so that two builds of the same
         compiler in different directories give identical objects. Must come after other prefix maps: the last match wins."""
         return [f"-ffile-prefix-map={self.bin.parent}/lib/clang=clang-resource"]
+
+
+def toolchains(specs):
+    result = [Toolchain(spec) for spec in specs]
+    if len({tc.name for tc in result}) != len(result):
+        raise SystemExit("error: toolchain names must be unique")
+    return result
 
 
 def programs(kind=None, only=None):
