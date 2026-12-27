@@ -67,6 +67,29 @@ class HarnessTests(unittest.TestCase):
         self.assertFalse(smoke.can_bless([passed], runs, {("base", "build"): "failed"}, set(), 0))
         self.assertTrue(smoke.can_bless([passed], runs, {("base", "known"): "failure"}, {("base", "known")}, 0))
 
+    def test_compiler_argv_validation(self):
+        self.assertEqual(corpus.compiler_argv(["/tools/llc", "-O0", "-disable-verify", "-filetype=obj", "input.bc", "-o", "/dev/null"])[0], "/tools/llc")
+        self.assertEqual(corpus.compiler_argv(["/tools/clang++", "-std=c++17", "-Xclang", "-fno-pch-timestamp", "-I/SDK with spaces", "-c", "p.cpp", "-o", "p.o"])[1], "-std=c++17")
+        for args in (["/usr/bin/sh", "script"], ["/tools/clang", "@args"], ["/tools/clang", "-Xclang", "-load"], ["/tools/clang", "-fplugin=evil"], ["/tools/clang", "-B/tmp"], ["/tools/clang", "-o", "-Xclang"]):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                corpus.compiler_argv(args)
+
+    def test_report_path_is_confined(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(corpus, "ROOT", pathlib.Path(d)):
+            root = pathlib.Path(d)
+            target = root / "bench/results/run/raw.json"
+            target.parent.mkdir(parents=True)
+            target.write_text('{"ok":true}')
+            self.assertEqual(zbench.read_report(target), {"ok": True})
+            outside = root / "raw.json"
+            outside.write_text("{}")
+            with self.assertRaises(ValueError):
+                zbench.read_report(outside)
+            symlink = target.parent / "other"
+            symlink.symlink_to(outside)
+            with self.assertRaises(ValueError):
+                zbench.read_report(symlink)
+
     def test_linker_diagnostic_cannot_select_arbitrary_program_or_output(self):
         tc = types.SimpleNamespace(tool=lambda name: "/usr/bin/true")
         self.assertEqual(zbench.validate_linker_argv(["/usr/bin/true", "-o", "/tmp/out"], tc, "/tmp/out", True)[0], "/usr/bin/true")

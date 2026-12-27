@@ -51,6 +51,9 @@ LINK_PROGRAMS = ("link", "cxx", "containers")
 
 
 def sh(cmd, **kw):
+    executable = str(cmd[0])
+    if executable not in {"xcrun", "sysctl", "sw_vers", "xcodebuild", "git"}:
+        cmd = corpus.compiler_argv(cmd)
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout.strip()
 
 
@@ -416,6 +419,17 @@ def result_directory(started, run_label):
     return results / f"{stamp}-{label(run_label)}"
 
 
+def read_report(path):
+    # Reports are generated under bench/results; do not open arbitrary local paths.
+    root = (corpus.ROOT.resolve() / "bench/results")
+    candidate = path.resolve(strict=True)
+    if root.resolve() != root or not candidate.is_relative_to(root) or candidate.name != "raw.json":
+        raise ValueError("report must be a raw.json inside bench/results")
+    if candidate.stat().st_size > 128 * 1024 * 1024:
+        raise ValueError("report exceeds size limit")
+    return json.loads(candidate.read_text())
+
+
 def label(text):
     """A run label becomes part of a directory name under bench/results."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", text):
@@ -442,7 +456,7 @@ def main():
             ap.error("rounds must be between 1 and 10000")
         run(args)
     else:
-        print(render(json.loads(args.raw.read_text())))
+        print(render(read_report(args.raw)))
 
 
 if __name__ == "__main__":

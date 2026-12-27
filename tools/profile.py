@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Sampling profile of a command, summarized as self and inclusive time per function.
+"""Sampling profile of a supported LLVM tool, summarized as self and inclusive time per function.
 
   tools/profile.py [--iterations N] [--rate HZ] [--top K] [--match REGEX] [--keep FILE.json] -- command args...
 
-Uses samply, which runs the command N times and samples on-CPU stacks. Short
+Uses samply, which runs the supported compiler command N times and samples on-CPU stacks. Short
 commands need many iterations to collect enough samples. The part of process
 startup that runs before the sampler attaches (early dyld work) is not seen.
 Percentages are of sampled on-CPU time, summed over all iterations and threads.
@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import corpus
 
 
 MAX_PROFILE_BYTES = 512 * 1024 * 1024
@@ -102,7 +104,10 @@ def main():
     executable = shutil.which(args.command[0])
     if executable is None:
         ap.error("profile command is not executable")
-    command = [str(pathlib.Path(executable).absolute()), *args.command[1:]]
+    try:
+        command = corpus.compiler_argv([str(pathlib.Path(executable).absolute()), *args.command[1:]])
+    except ValueError as err:
+        ap.error(str(err))
     with tempfile.TemporaryDirectory() as tmp:
         out = args.keep or pathlib.Path(tmp) / "profile.json"
         subprocess.run(["samply", "record", "--save-only", "-o", str(out), "--rate", str(args.rate), "--iteration-count", str(args.iterations),
