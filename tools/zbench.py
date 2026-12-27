@@ -217,7 +217,12 @@ def tu_cases(tcs, work, phases):
     database = json.loads((corpus.baseline_build() / "compile_commands.json").read_text())
     cases, phase_cases = [], {}
     for rel in LLVM_TUS:
-        entry = next(e for e in database if e["file"].endswith("/" + rel))
+        source = str((corpus.llvm_src() / rel).resolve())
+        build_dir = str(corpus.baseline_build().resolve())
+        entries = [e for e in database if str(pathlib.Path(e["file"]).resolve()) == source and str(pathlib.Path(e["directory"]).resolve()) == build_dir]
+        if len(entries) != 1:
+            raise ValueError(f"expected one pinned compile command for {rel}")
+        entry = entries[0]
         argv, base, skip = shlex.split(entry["command"])[1:], [], 0
         for i, arg in enumerate(argv):   # drop output, dependency-file, input, optimization and precompiled-header arguments
             if skip:
@@ -233,11 +238,11 @@ def tu_cases(tcs, work, phases):
         for config, flags in corpus.CONFIGS.items():
             compile_case, backend_case = Case(f"tu-compile/{name}/{config}"), Case(f"tu-backend/{name}/{config}")
             bc = work / f"{name}.{config}.bc"
-            sh([tcs[0].clang + "++", *base, *flags, *maps, "-emit-llvm", "-c", entry["file"], "-o", str(bc)], cwd=entry["directory"])
+            sh([tcs[0].clang + "++", *base, *flags, *maps, "-emit-llvm", "-c", source, "-o", str(bc)], cwd=build_dir)
             for tc in tcs:
                 obj = work / tc.name / f"{name}.{config}.o"
                 obj.parent.mkdir(parents=True, exist_ok=True)
-                compile_case.add(tc, [[tc.clang + "++", *base, *flags, *maps, "-c", entry["file"], "-o", obj]], [obj])
+                compile_case.add(tc, [[tc.clang + "++", *base, *flags, *maps, "-c", source, "-o", obj]], [obj])
                 if phases:
                     add_phases(phase_cases, tc, f"{name}/{config}", compile_case.cmds[tc.name])
                 if tc.tool("llc"):
