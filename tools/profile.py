@@ -13,13 +13,47 @@ ranks backend passes without the large per-pass timer overhead of `llc -time-pas
 import argparse
 import bisect
 import collections
+import os
 import itertools
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+
+
+MAX_PROFILE_BYTES = 512 * 1024 * 1024
+MAX_STACK_DEPTH = 4096
+
+
+def read_json(path):
+    with path.open("rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        if size > MAX_PROFILE_BYTES:
+            raise ValueError("profile JSON exceeds the size limit")
+        raw = stream.read(size + 1)
+    if len(raw) > size:
+        raise ValueError("profile JSON changed while being read")
+    return json.loads(raw)
+
+
+def stack_labels(stacks, label, stack):
+    """Reject invalid or cyclic stacks, and bound worst-case work per sample."""
+    visited = set()
+    for _ in range(MAX_STACK_DEPTH):
+        if stack is None:
+            return
+        if type(stack) is not int or not 0 <= stack < len(stacks["frame"]) or stack >= len(stacks["prefix"]):
+            raise ValueError("invalid profile stack index")
+        if stack in visited:
+            raise ValueError("cyclic profile stack")
+        visited.add(stack)
+        yield label[stacks["frame"][stack]]
+        stack = stacks["prefix"][stack]
+    if stack is not None:
+        raise ValueError("profile stack exceeds maximum depth")
 
 
 def summarize(profile, syms, top, match=None):
@@ -43,12 +77,9 @@ def summarize(profile, syms, top, match=None):
             if stack is None:
                 continue
             total += weight
-            self_time[label[stacks["frame"][stack]]] += weight
-            seen = set()
-            while stack is not None:
-                seen.add(label[stacks["frame"][stack]])
-                stack = stacks["prefix"][stack]
-            for name in seen:
+            chain = tuple(stack_labels(stacks, label, stack))
+            self_time[chain[0]] += weight
+            for name in set(chain):
                 inclusive[name] += weight
     lines = [f"samples: {total} at {1000 / profile['meta']['interval']:.0f} Hz"]
     for title, counter in (("self", self_time), ("inclusive", inclusive)):
@@ -66,11 +97,17 @@ def main():
     ap.add_argument("--keep", type=pathlib.Path, help="keep the raw samply profile at this path")
     ap.add_argument("command", nargs="+")
     args = ap.parse_args()
+    if not 1 <= args.iterations <= 10000 or not 1 <= args.rate <= 100000 or not 1 <= args.top <= 10000:
+        ap.error("iterations, rate and top must be positive and within their limits")
+    executable = shutil.which(args.command[0])
+    if executable is None:
+        ap.error("profile command is not executable")
+    command = [str(pathlib.Path(executable).absolute()), *args.command[1:]]
     with tempfile.TemporaryDirectory() as tmp:
         out = args.keep or pathlib.Path(tmp) / "profile.json"
         subprocess.run(["samply", "record", "--save-only", "-o", str(out), "--rate", str(args.rate), "--iteration-count", str(args.iterations),
-                        "--unstable-presymbolicate", "--", *args.command], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print(summarize(json.loads(out.read_text()), json.loads(out.with_suffix(".syms.json").read_text()), args.top, args.match))
+                        "--unstable-presymbolicate", "--", *command], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(summarize(read_json(out), read_json(out.with_suffix(".syms.json")), args.top, args.match))
 
 
 if __name__ == "__main__":

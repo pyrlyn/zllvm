@@ -33,10 +33,13 @@ def jobs(tcs, globs, configs, tmp):
                 out.append((label, corpus.CORPUS, per_tc))
     if globs:
         prefix = str(corpus.llvm_src()) + "/"
+        matched = set()
         for entry in corpus.llvm_database():
             rel = entry["file"].removeprefix(prefix)
-            if rel == entry["file"] or not any(fnmatch.fnmatch(rel, g) for g in globs):
+            hits = {g for g in globs if fnmatch.fnmatch(rel, g)} if rel != entry["file"] else set()
+            if not hits:
                 continue
+            matched.update(hits)
             base = corpus.llvm_tu_flags(entry)
             driver = "++" if entry["file"].endswith((".cpp", ".cc")) else ""
             for config, flags in configs.items():
@@ -45,6 +48,8 @@ def jobs(tcs, globs, configs, tmp):
                     obj = tmp / f"{len(out)}.{tc.name}.o"
                     per_tc[tc.name] = ([tc.clang + driver, *base, *flags, *tc.prefix_map(), "-c", entry["file"], "-o", str(obj)], obj)
                 out.append((f"{rel}/{config}", entry["directory"], per_tc))
+        if set(globs) - matched:
+            raise SystemExit(f"error: no LLVM translation unit matched {sorted(set(globs) - matched)}")
     return out
 
 
@@ -69,9 +74,11 @@ def main():
     ap.add_argument("--config", action="append", choices=list(corpus.CONFIGS), help="only these configurations (default: all)")
     ap.add_argument("-j", type=int, default=6)
     args = ap.parse_args()
-    tcs = [corpus.Toolchain(spec) for spec in args.tc]
+    tcs = corpus.toolchains(args.tc)
     if len(tcs) < 2:
         ap.error("need at least two --tc")
+    if not 1 <= args.j <= 256:
+        ap.error("jobs must be between 1 and 256")
     with tempfile.TemporaryDirectory(prefix="zllvm-objdiff-") as tmp:
         configs = {name: flags for name, flags in corpus.CONFIGS.items() if not args.config or name in args.config}
         work = jobs(tcs, args.llvm, configs, pathlib.Path(tmp))

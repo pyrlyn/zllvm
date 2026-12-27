@@ -115,6 +115,16 @@ class Unit:
         return objs
 
 
+def can_bless(units, runs, checks, xfail, expected_exit):
+    if not units or not runs or len(set(runs.values())) != 1:
+        return False
+    if any(not {"O0g", "O2"}.issubset(u.runs) for u in units):
+        return False
+    if any(failure and key not in xfail for key, failure in checks.items()):
+        return False
+    return next(iter(runs.values()))[0] == expected_exit
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cc", action="append", required=True, metavar="NAME=CLANG_OR_BINDIR", help="toolchain; repeat for differential runs")
@@ -123,8 +133,10 @@ def main():
     ap.add_argument("--bless", action="store_true", help="write corpus/expect when every variant of every toolchain agrees")
     ap.add_argument("-j", type=int, default=4)
     args = ap.parse_args()
+    if not 1 <= args.j <= 256:
+        ap.error("jobs must be between 1 and 256")
     args.scale_of = lambda prog: 1 if args.scale == "smoke" else prog["bench"]
-    tcs = [corpus.Toolchain(spec) for spec in args.cc]
+    tcs = corpus.toolchains(args.cc)
     progs = corpus.programs(kind="kernel" if args.scale == "bench" else None, only=args.only)
     work = pathlib.Path(tempfile.mkdtemp(prefix="zllvm-smoke-"))
     units = [Unit(tc, prog, work, args) for prog in progs for tc in tcs]
@@ -145,15 +157,19 @@ def main():
         checks = {(u.tc.name, v): r for u in mine for v, r in u.checks.items()}
         path = corpus.expect_path(prog, args.scale_of(prog))
         want = (prog.get("exit", 0), path.read_text() if path.exists() else None)
+        xfail = {k for k in checks if f"{prog['name']}:{k[1]}" in known}
+        blessing_refused = False
         if args.bless:
-            if runs and len(set(runs.values())) == 1 and next(iter(runs.values()))[0] == want[0]:
+            if can_bless(mine, runs, checks, xfail, want[0]):
                 path.write_text(next(iter(runs.values()))[1])
                 want = (want[0], path.read_text())
             else:
                 print(f"BLESS REFUSED {prog['name']}: build failed, variants disagree, or exit status is not {want[0]}")
-        xfail = {k for k in checks if f"{prog['name']}:{k[1]}" in known}
+                blessing_refused = True
         notes += [f"XFAIL {prog['name']}:{v} [{tc}] {known[prog['name'] + ':' + v]}" if checks[tc, v] else f"XPASS {prog['name']}:{v} [{tc}] expected failure did not occur" for tc, v in sorted(xfail)]
         bad = [f"{tc}:{v}" for (tc, v), r in runs.items() if r != want] + [f"{tc}:{v} {r}" for (tc, v), r in checks.items() if r and (tc, v) not in xfail]
+        if blessing_refused:
+            bad.append("blessing refused")
         failed += bool(bad)
         print(f"{'FAIL' if bad else 'PASS'} {prog['name']:<13} {len(runs)} runs, {len(checks)} checks" + (f"  <- {'; '.join(bad)}" if bad else ""))
         if bad and want[1] is None:
