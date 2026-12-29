@@ -1,0 +1,1842 @@
+{
+ "meta": {
+  "harness": "tools/bench.zig",
+  "started": "2026-12-29T18:01:33+00:00",
+  "host": {
+   "model": "Mac15,9",
+   "cpu": "Apple M3 Max",
+   "cores": 16,
+   "memory_gib": 64,
+   "os": "27.0.1 26A434",
+   "xcode": "Xcode 27.3, Build version 27C47",
+   "sdk": "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk",
+   "linker": "@(#)PROGRAM:ld PROJECT:ld-27200"
+  },
+  "repo": {
+   "commit": "4c766ff39ea218cc9949e3972cc9ea5dd57a4635",
+   "dirty": false
+  },
+  "llvm_pin": {
+   "LLVM_REPO": "https://github.com/llvm/llvm-project",
+   "LLVM_TAG": "llvmorg-23.1.8",
+   "LLVM_SHA": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
+  },
+  "toolchains": {
+   "base": {
+    "bin": "/private/tmp/claude-501/s/983996298755/scratchpad/d3/zllvm-base",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm-base": "a04aee4a1a804f24ff6c775a13ff79eb20bda8ce345d742c6b83b78288dd80a7"
+    }
+   },
+   "zllvm": {
+    "bin": "~/GitHub/_worktrees/zllvm-zig-d3-alloc/.zig-cache/o/d22a77a813605b26fd0322bebda81a47/zllvm",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm": "a895156f75f17f9473938af40cca91dc3e1632811df02cac03ecb7530133a2ce"
+    }
+   },
+   "control": {
+    "bin": "~/GitHub/_worktrees/zllvm-zig-d3-alloc/.zig-cache/bench/control",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "control": "3f2d4c9bd404ff0df87e8388e2ea7c56e795ea1503aff4190e78b5e8ae196b17"
+    }
+   }
+  },
+  "protocol": {
+   "rounds": 40,
+   "warmup_rounds": 1,
+   "suites": "compile",
+   "condition": "process-cold, page-cache-warm",
+   "case": "blake3/debug"
+  },
+  "load_start": [
+   3.23291015625
+  ],
+  "load_end": [
+   4.48974609375
+  ],
+  "load_per_round": [
+   3.64501953125,
+   3.64501953125,
+   3.64501953125,
+   3.64501953125,
+   3.67333984375,
+   3.67333984375,
+   3.67333984375,
+   3.67333984375,
+   3.67333984375,
+   3.67333984375,
+   3.859375,
+   3.859375,
+   3.859375,
+   3.859375,
+   3.859375,
+   4.59130859375,
+   4.59130859375,
+   4.59130859375,
+   4.59130859375,
+   4.59130859375,
+   5.1044921875,
+   5.1044921875,
+   5.1044921875,
+   5.1044921875,
+   5.1044921875,
+   4.85546875,
+   4.85546875,
+   4.85546875,
+   4.85546875,
+   4.85546875,
+   4.85546875,
+   4.70654296875,
+   4.70654296875,
+   4.70654296875,
+   4.70654296875,
+   4.70654296875,
+   4.48974609375,
+   4.48974609375,
+   4.48974609375,
+   4.48974609375,
+   4.48974609375
+  ]
+ },
+ "text_bytes": {
+  "int_arith/debug": {
+   "base": 5472,
+   "zllvm": 5472,
+   "control": 5472
+  },
+  "int_arith/release": {
+   "base": 4040,
+   "zllvm": 4040,
+   "control": 4040
+  },
+  "fp_arith/debug": {
+   "base": 4540,
+   "zllvm": 4540,
+   "control": 4540
+  },
+  "fp_arith/release": {
+   "base": 3260,
+   "zllvm": 3260,
+   "control": 3260
+  },
+  "abi/debug": {
+   "base": 10920,
+   "zllvm": 10920,
+   "control": 10920
+  },
+  "abi/release": {
+   "base": 10048,
+   "zllvm": 10048,
+   "control": 10048
+  },
+  "control_flow/debug": {
+   "base": 5712,
+   "zllvm": 5712,
+   "control": 5712
+  },
+  "control_flow/release": {
+   "base": 4748,
+   "zllvm": 4748,
+   "control": 4748
+  },
+  "memory/debug": {
+   "base": 9800,
+   "zllvm": 9800,
+   "control": 9800
+  },
+  "memory/release": {
+   "base": 9348,
+   "zllvm": 9348,
+   "control": 9348
+  },
+  "link/debug": {
+   "base": 1912,
+   "zllvm": 1912,
+   "control": 1912
+  },
+  "link/release": {
+   "base": 1240,
+   "zllvm": 1240,
+   "control": 1240
+  },
+  "cxx/debug": {
+   "base": 60676,
+   "zllvm": 60676,
+   "control": 60676
+  },
+  "cxx/release": {
+   "base": 15672,
+   "zllvm": 15672,
+   "control": 15672
+  },
+  "threads/debug": {
+   "base": 1732,
+   "zllvm": 1732,
+   "control": 1732
+  },
+  "threads/release": {
+   "base": 1592,
+   "zllvm": 1592,
+   "control": 1592
+  },
+  "vec/debug": {
+   "base": 6584,
+   "zllvm": 6584,
+   "control": 6584
+  },
+  "vec/release": {
+   "base": 7728,
+   "zllvm": 7728,
+   "control": 7728
+  },
+  "errors/debug": {
+   "base": 1808,
+   "zllvm": 1808,
+   "control": 1808
+  },
+  "errors/release": {
+   "base": 1368,
+   "zllvm": 1368,
+   "control": 1368
+  },
+  "nbody/debug": {
+   "base": 2344,
+   "zllvm": 2344,
+   "control": 2344
+  },
+  "nbody/release": {
+   "base": 2100,
+   "zllvm": 2100,
+   "control": 2100
+  },
+  "perm/debug": {
+   "base": 1040,
+   "zllvm": 1040,
+   "control": 1040
+  },
+  "perm/release": {
+   "base": 884,
+   "zllvm": 884,
+   "control": 884
+  },
+  "mandel/debug": {
+   "base": 948,
+   "zllvm": 948,
+   "control": 948
+  },
+  "mandel/release": {
+   "base": 388,
+   "zllvm": 388,
+   "control": 388
+  },
+  "sha256/debug": {
+   "base": 2824,
+   "zllvm": 2824,
+   "control": 2824
+  },
+  "sha256/release": {
+   "base": 2456,
+   "zllvm": 2456,
+   "control": 2456
+  },
+  "lz/debug": {
+   "base": 2424,
+   "zllvm": 2424,
+   "control": 2424
+  },
+  "lz/release": {
+   "base": 1460,
+   "zllvm": 1460,
+   "control": 1460
+  },
+  "interp/debug": {
+   "base": 1512,
+   "zllvm": 1512,
+   "control": 1512
+  },
+  "interp/release": {
+   "base": 736,
+   "zllvm": 736,
+   "control": 736
+  },
+  "matmul/debug": {
+   "base": 1720,
+   "zllvm": 1720,
+   "control": 1720
+  },
+  "matmul/release": {
+   "base": 1164,
+   "zllvm": 1164,
+   "control": 1164
+  },
+  "sort/debug": {
+   "base": 3316,
+   "zllvm": 3316,
+   "control": 3316
+  },
+  "sort/release": {
+   "base": 2016,
+   "zllvm": 2016,
+   "control": 2016
+  },
+  "hashmap/debug": {
+   "base": 2756,
+   "zllvm": 2756,
+   "control": 2756
+  },
+  "hashmap/release": {
+   "base": 1804,
+   "zllvm": 1804,
+   "control": 1804
+  },
+  "containers/debug": {
+   "base": 62768,
+   "zllvm": 62768,
+   "control": 62768
+  },
+  "containers/release": {
+   "base": 14880,
+   "zllvm": 14880,
+   "control": 14880
+  },
+  "blake3/debug": {
+   "base": 159824,
+   "zllvm": 159824,
+   "control": 159824
+  },
+  "blake3/release": {
+   "base": 19316,
+   "zllvm": 19316,
+   "control": 19316
+  }
+ },
+ "sizes": {
+  "int_arith/debug": {
+   "base": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   },
+   "zllvm": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   },
+   "control": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   }
+  },
+  "int_arith/release": {
+   "base": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33736,
+    "linked_text": 4040
+   },
+   "zllvm": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33736,
+    "linked_text": 4040
+   },
+   "control": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33744,
+    "linked_text": 4040
+   }
+  },
+  "fp_arith/debug": {
+   "base": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34984,
+    "linked_text": 4540
+   },
+   "zllvm": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34984,
+    "linked_text": 4540
+   },
+   "control": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34984,
+    "linked_text": 4540
+   }
+  },
+  "fp_arith/release": {
+   "base": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33640,
+    "linked_text": 3260
+   },
+   "zllvm": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33640,
+    "linked_text": 3260
+   },
+   "control": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33648,
+    "linked_text": 3260
+   }
+  },
+  "abi/debug": {
+   "base": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38560,
+    "linked_text": 10920
+   },
+   "zllvm": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38560,
+    "linked_text": 10920
+   },
+   "control": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38584,
+    "linked_text": 10920
+   }
+  },
+  "abi/release": {
+   "base": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   },
+   "zllvm": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   },
+   "control": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   }
+  },
+  "control_flow/debug": {
+   "base": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36504,
+    "linked_text": 5712
+   },
+   "zllvm": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36528,
+    "linked_text": 5712
+   },
+   "control": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36528,
+    "linked_text": 5712
+   }
+  },
+  "control_flow/release": {
+   "base": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   },
+   "zllvm": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   },
+   "control": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   }
+  },
+  "memory/debug": {
+   "base": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53192,
+    "linked_text": 9800
+   },
+   "zllvm": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53192,
+    "linked_text": 9800
+   },
+   "control": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53192,
+    "linked_text": 9800
+   }
+  },
+  "memory/release": {
+   "base": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   },
+   "zllvm": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   },
+   "control": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   }
+  },
+  "link/debug": {
+   "base": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53488,
+    "linked_text": 1944
+   },
+   "zllvm": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53512,
+    "linked_text": 1944
+   },
+   "control": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53512,
+    "linked_text": 1944
+   }
+  },
+  "link/release": {
+   "base": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   },
+   "zllvm": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   },
+   "control": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   }
+  },
+  "cxx/debug": {
+   "base": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278592,
+    "linked_text": 60840
+   },
+   "zllvm": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278592,
+    "linked_text": 60840
+   },
+   "control": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278600,
+    "linked_text": 60840
+   }
+  },
+  "cxx/release": {
+   "base": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   },
+   "zllvm": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   },
+   "control": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   }
+  },
+  "threads/debug": {
+   "base": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51784,
+    "linked_text": 1732
+   },
+   "zllvm": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51784,
+    "linked_text": 1732
+   },
+   "control": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51784,
+    "linked_text": 1732
+   }
+  },
+  "threads/release": {
+   "base": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   },
+   "zllvm": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   },
+   "control": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   }
+  },
+  "vec/debug": {
+   "base": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35136,
+    "linked_text": 6584
+   },
+   "zllvm": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35136,
+    "linked_text": 6584
+   },
+   "control": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35144,
+    "linked_text": 6584
+   }
+  },
+  "vec/release": {
+   "base": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   },
+   "zllvm": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   },
+   "control": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   }
+  },
+  "errors/debug": {
+   "base": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35544,
+    "linked_text": 1808
+   },
+   "zllvm": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35544,
+    "linked_text": 1808
+   },
+   "control": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35544,
+    "linked_text": 1808
+   }
+  },
+  "errors/release": {
+   "base": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   },
+   "zllvm": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   },
+   "control": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   }
+  },
+  "nbody/debug": {
+   "base": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34568,
+    "linked_text": 2344
+   },
+   "zllvm": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34584,
+    "linked_text": 2344
+   },
+   "control": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34584,
+    "linked_text": 2344
+   }
+  },
+  "nbody/release": {
+   "base": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   },
+   "zllvm": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   },
+   "control": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   }
+  },
+  "perm/debug": {
+   "base": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34048,
+    "linked_text": 1040
+   },
+   "zllvm": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34056,
+    "linked_text": 1040
+   },
+   "control": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34056,
+    "linked_text": 1040
+   }
+  },
+  "perm/release": {
+   "base": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   },
+   "zllvm": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   },
+   "control": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   }
+  },
+  "mandel/debug": {
+   "base": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34232,
+    "linked_text": 948
+   },
+   "zllvm": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34232,
+    "linked_text": 948
+   },
+   "control": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34232,
+    "linked_text": 948
+   }
+  },
+  "mandel/release": {
+   "base": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   },
+   "zllvm": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   },
+   "control": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   }
+  },
+  "sha256/debug": {
+   "base": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34808,
+    "linked_text": 2824
+   },
+   "zllvm": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34808,
+    "linked_text": 2824
+   },
+   "control": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34808,
+    "linked_text": 2824
+   }
+  },
+  "sha256/release": {
+   "base": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   },
+   "zllvm": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   },
+   "control": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   }
+  },
+  "lz/debug": {
+   "base": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34720,
+    "linked_text": 2424
+   },
+   "zllvm": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34720,
+    "linked_text": 2424
+   },
+   "control": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34728,
+    "linked_text": 2424
+   }
+  },
+  "lz/release": {
+   "base": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33824,
+    "linked_text": 1460
+   },
+   "zllvm": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33832,
+    "linked_text": 1460
+   },
+   "control": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33832,
+    "linked_text": 1460
+   }
+  },
+  "interp/debug": {
+   "base": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   },
+   "zllvm": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   },
+   "control": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   }
+  },
+  "interp/release": {
+   "base": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   },
+   "zllvm": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   },
+   "control": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   }
+  },
+  "matmul/debug": {
+   "base": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34536,
+    "linked_text": 1720
+   },
+   "zllvm": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34536,
+    "linked_text": 1720
+   },
+   "control": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34536,
+    "linked_text": 1720
+   }
+  },
+  "matmul/release": {
+   "base": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   },
+   "zllvm": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   },
+   "control": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   }
+  },
+  "sort/debug": {
+   "base": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35024,
+    "linked_text": 3316
+   },
+   "zllvm": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35032,
+    "linked_text": 3316
+   },
+   "control": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35032,
+    "linked_text": 3316
+   }
+  },
+  "sort/release": {
+   "base": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   },
+   "zllvm": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   },
+   "control": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   }
+  },
+  "hashmap/debug": {
+   "base": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35096,
+    "linked_text": 2756
+   },
+   "zllvm": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35096,
+    "linked_text": 2756
+   },
+   "control": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35096,
+    "linked_text": 2756
+   }
+  },
+  "hashmap/release": {
+   "base": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   },
+   "zllvm": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   },
+   "control": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   }
+  },
+  "containers/debug": {
+   "base": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275240,
+    "linked_text": 62768
+   },
+   "zllvm": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275240,
+    "linked_text": 62768
+   },
+   "control": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275248,
+    "linked_text": 62768
+   }
+  },
+  "containers/release": {
+   "base": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57464,
+    "linked_text": 14880
+   },
+   "zllvm": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57472,
+    "linked_text": 14880
+   },
+   "control": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57472,
+    "linked_text": 14880
+   }
+  },
+  "blake3/debug": {
+   "base": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203528,
+    "linked_text": 159824
+   },
+   "zllvm": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203528,
+    "linked_text": 159824
+   },
+   "control": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203544,
+    "linked_text": 159824
+   }
+  },
+  "blake3/release": {
+   "base": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   },
+   "zllvm": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   },
+   "control": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   }
+  }
+ },
+ "identical": {
+  "int_arith/debug": true,
+  "int_arith/release": true,
+  "fp_arith/debug": true,
+  "fp_arith/release": true,
+  "abi/debug": true,
+  "abi/release": true,
+  "control_flow/debug": true,
+  "control_flow/release": true,
+  "memory/debug": true,
+  "memory/release": true,
+  "link/debug": true,
+  "link/release": true,
+  "cxx/debug": true,
+  "cxx/release": true,
+  "threads/debug": true,
+  "threads/release": true,
+  "vec/debug": true,
+  "vec/release": true,
+  "errors/debug": true,
+  "errors/release": true,
+  "nbody/debug": true,
+  "nbody/release": true,
+  "perm/debug": true,
+  "perm/release": true,
+  "mandel/debug": true,
+  "mandel/release": true,
+  "sha256/debug": true,
+  "sha256/release": true,
+  "lz/debug": true,
+  "lz/release": true,
+  "interp/debug": true,
+  "interp/release": true,
+  "matmul/debug": true,
+  "matmul/release": true,
+  "sort/debug": true,
+  "sort/release": true,
+  "hashmap/debug": true,
+  "hashmap/release": true,
+  "containers/debug": true,
+  "containers/release": true,
+  "blake3/debug": true,
+  "blake3/release": true
+ },
+ "samples": {
+  "compile/blake3/debug": {
+   "base": {
+    "wall": [
+     310.4616,
+     292.9392,
+     297.4314,
+     302.8967,
+     299.8377,
+     304.8416,
+     311.9365,
+     304.1393,
+     332.0659,
+     354.781,
+     331.431,
+     302.2185,
+     331.4245,
+     296.1275,
+     301.4231,
+     325.4307,
+     299.7206,
+     306.855,
+     328.1362,
+     304.2486,
+     313.5492,
+     338.0533,
+     343.1518,
+     322.9101,
+     323.6318,
+     295.8592,
+     307.157,
+     319.9753,
+     295.8144,
+     302.179,
+     307.6974,
+     297.209,
+     300.9489,
+     302.1195,
+     298.2029,
+     294.7998,
+     304.7231,
+     299.4333,
+     295.0425,
+     295.9335
+    ],
+    "cpu": [
+     301.473,
+     283.841,
+     287.215,
+     293.381,
+     290.02,
+     294.94,
+     303.552,
+     295.248,
+     321.003,
+     325.344,
+     322.31,
+     291.357,
+     318.431,
+     286.764,
+     292.221,
+     313.148,
+     290.487,
+     296.8,
+     320.641,
+     293.553,
+     305.939,
+     329.687,
+     332.746,
+     314.622,
+     315.332,
+     285.554,
+     293.604,
+     311.838,
+     287.389,
+     293.505,
+     299.244,
+     288.222,
+     290.408,
+     293.044,
+     287.356,
+     286.593,
+     296.301,
+     289.487,
+     287.158,
+     287.781
+    ],
+    "instr": [
+     4064.6067,
+     4066.4871,
+     4063.8852,
+     4066.6144,
+     4064.7368,
+     4065.5434,
+     4065.7767,
+     4066.0215,
+     4065.605,
+     4067.6317,
+     4067.6235,
+     4064.8289,
+     4065.4151,
+     4064.726,
+     4065.4756,
+     4067.0881,
+     4063.7009,
+     4065.3791,
+     4065.1748,
+     4064.2538,
+     4065.051,
+     4068.2714,
+     4066.3705,
+     4065.4608,
+     4065.7596,
+     4066.1804,
+     4064.9924,
+     4064.7811,
+     4064.9608,
+     4063.8584,
+     4066.5086,
+     4063.7067,
+     4066.4477,
+     4066.1083,
+     4064.6824,
+     4065.5755,
+     4065.3828,
+     4066.0536,
+     4064.1237,
+     4063.6259
+    ],
+    "cycles": [
+     1075.3667,
+     1069.6818,
+     1078.7365,
+     1081.7646,
+     1085.0097,
+     1092.5559,
+     1090.0817,
+     1094.9012,
+     1131.839,
+     1126.1577,
+     1133.5811,
+     1073.1914,
+     1109.7493,
+     1079.6902,
+     1081.0399,
+     1098.46,
+     1083.689,
+     1086.3151,
+     1101.8896,
+     1094.4159,
+     1104.5876,
+     1135.9421,
+     1142.8122,
+     1098.3775,
+     1092.1132,
+     1075.6211,
+     1072.3049,
+     1090.4684,
+     1074.2632,
+     1088.0662,
+     1079.4457,
+     1086.5391,
+     1088.888,
+     1079.7248,
+     1078.2208,
+     1082.4714,
+     1085.1276,
+     1091.8273,
+     1084.646,
+     1086.5821
+    ],
+    "peak": [
+     23.9223,
+     24.2348,
+     23.9223,
+     24.0942,
+     24.0942,
+     23.641,
+     24.2348,
+     24.1567,
+     23.7348,
+     24.813,
+     25.5942,
+     23.9379,
+     24.0004,
+     23.641,
+     23.6879,
+     25.6567,
+     23.5004,
+     23.7817,
+     23.7973,
+     25.3598,
+     24.016,
+     25.5317,
+     24.4223,
+     25.3442,
+     24.016,
+     23.9223,
+     24.1567,
+     24.0942,
+     23.9379,
+     23.7817,
+     24.016,
+     24.016,
+     24.016,
+     23.8129,
+     24.141,
+     25.8598,
+     23.7817,
+     24.016,
+     23.7191,
+     23.7817
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     301.9437,
+     298.5699,
+     326.536,
+     296.1023,
+     296.0413,
+     325.5019,
+     301.0928,
+     319.9453,
+     327.7767,
+     304.3454,
+     315.26,
+     321.1103,
+     311.017,
+     311.786,
+     323.8295,
+     305.2327,
+     328.946,
+     330.8748,
+     327.763,
+     300.5377,
+     309.9217,
+     307.6354,
+     304.8208,
+     306.7342,
+     300.4919,
+     296.5702,
+     309.6802,
+     296.9975,
+     301.6024,
+     321.562,
+     296.9701,
+     297.0549,
+     326.906,
+     298.6594,
+     295.4267,
+     320.0172,
+     298.7056,
+     297.3853,
+     312.7337,
+     296.0698
+    ],
+    "cpu": [
+     291.31,
+     290.115,
+     317.552,
+     287.189,
+     286.954,
+     316.79,
+     292.25,
+     309.457,
+     320.029,
+     294.83,
+     304.184,
+     314.263,
+     297.849,
+     298.506,
+     316.956,
+     295.165,
+     313.491,
+     322.579,
+     307.607,
+     290.824,
+     303.88,
+     298.927,
+     296.159,
+     299.627,
+     288.393,
+     287.808,
+     303.04,
+     288.499,
+     292.765,
+     314.901,
+     287.524,
+     288.94,
+     319.579,
+     289.465,
+     286.861,
+     311.823,
+     290.486,
+     289.57,
+     304.453,
+     288.511
+    ],
+    "instr": [
+     4023.7166,
+     4020.5967,
+     4020.8796,
+     4019.977,
+     4018.7133,
+     4019.03,
+     4019.1795,
+     4022.5511,
+     4020.6041,
+     4020.968,
+     4019.985,
+     4020.3161,
+     4019.2345,
+     4018.9878,
+     4019.6428,
+     4018.5406,
+     4020.8558,
+     4019.4127,
+     4025.0587,
+     4018.7955,
+     4020.42,
+     4019.2361,
+     4020.0042,
+     4019.8759,
+     4019.6587,
+     4019.6168,
+     4020.7446,
+     4019.2161,
+     4021.4801,
+     4020.8979,
+     4019.983,
+     4019.9461,
+     4017.9547,
+     4019.826,
+     4018.6511,
+     4019.0286,
+     4018.5188,
+     4021.5922,
+     4021.6059,
+     4018.1749
+    ],
+    "cycles": [
+     1092.8444,
+     1093.2166,
+     1097.6228,
+     1083.6238,
+     1082.7049,
+     1116.2326,
+     1097.6138,
+     1108.9038,
+     1118.9465,
+     1095.3908,
+     1104.1745,
+     1117.611,
+     1096.1081,
+     1106.8157,
+     1115.6933,
+     1100.1818,
+     1120.0989,
+     1142.291,
+     1116.222,
+     1095.5683,
+     1091.3112,
+     1092.0486,
+     1084.9199,
+     1101.9493,
+     1084.4497,
+     1083.6181,
+     1085.4396,
+     1083.5563,
+     1101.1706,
+     1105.0174,
+     1085.4335,
+     1086.2453,
+     1109.1867,
+     1091.17,
+     1082.4105,
+     1096.276,
+     1094.5847,
+     1090.508,
+     1096.3486,
+     1089.7138
+    ],
+    "peak": [
+     23.7817,
+     23.5786,
+     23.9536,
+     23.9067,
+     23.9067,
+     23.7661,
+     23.7973,
+     24.4223,
+     25.6098,
+     23.7036,
+     23.7036,
+     25.3442,
+     23.5629,
+     23.5786,
+     23.7817,
+     23.7192,
+     24.1098,
+     23.5473,
+     23.9223,
+     23.5473,
+     24.0317,
+     23.9067,
+     23.7036,
+     23.7661,
+     24.0004,
+     23.8598,
+     23.6879,
+     23.7661,
+     25.3286,
+     24.0629,
+     23.5317,
+     23.7661,
+     23.9067,
+     23.9379,
+     23.5629,
+     23.9067,
+     23.5473,
+     23.7661,
+     23.7973,
+     23.7504
+    ]
+   },
+   "control": {
+    "wall": [
+     296.6535,
+     305.9226,
+     297.754,
+     305.9323,
+     315.8,
+     324.0682,
+     317.3527,
+     323.4008,
+     339.4875,
+     321.576,
+     319.3247,
+     316.0592,
+     320.6414,
+     303.5604,
+     299.7403,
+     309.6553,
+     319.8261,
+     307.8229,
+     307.5882,
+     307.7423,
+     299.7369,
+     332.5201,
+     338.0602,
+     301.5633,
+     304.62,
+     294.8047,
+     294.6631,
+     296.3443,
+     299.8027,
+     306.4731,
+     299.5065,
+     306.2163,
+     295.9627,
+     294.0109,
+     318.2404,
+     297.5052,
+     312.3704,
+     319.8462,
+     308.4588,
+     296.2139
+    ],
+    "cpu": [
+     287.585,
+     300.156,
+     291.275,
+     296.414,
+     309.412,
+     316.536,
+     307.254,
+     316.518,
+     331.762,
+     308.542,
+     313.041,
+     307.569,
+     306.874,
+     297.485,
+     290.73,
+     301.319,
+     312.83,
+     296.593,
+     298.707,
+     299.056,
+     290.277,
+     323.177,
+     330.057,
+     292.752,
+     293.797,
+     285.944,
+     286.115,
+     287.767,
+     293.543,
+     298.388,
+     290.632,
+     300.338,
+     288.045,
+     285.209,
+     311.839,
+     291.23,
+     304.241,
+     313.641,
+     303.068,
+     287.752
+    ],
+    "instr": [
+     4066.9474,
+     4064.5272,
+     4065.7371,
+     4065.3863,
+     4065.0765,
+     4066.1205,
+     4065.4984,
+     4066.6607,
+     4066.0334,
+     4065.0494,
+     4069.7638,
+     4065.5513,
+     4064.8022,
+     4065.2414,
+     4065.4873,
+     4065.3639,
+     4067.2965,
+     4068.0761,
+     4065.301,
+     4065.4151,
+     4064.9596,
+     4068.3597,
+     4065.4662,
+     4065.337,
+     4065.2594,
+     4065.3554,
+     4065.4568,
+     4064.6982,
+     4065.9921,
+     4064.0165,
+     4066.5633,
+     4065.1201,
+     4065.0375,
+     4064.9383,
+     4066.1742,
+     4065.2757,
+     4064.9023,
+     4065.7319,
+     4065.2391,
+     4064.5409
+    ],
+    "cycles": [
+     1086.0152,
+     1097.7886,
+     1092.957,
+     1100.1143,
+     1093.1682,
+     1135.0822,
+     1117.5991,
+     1111.9758,
+     1148.7601,
+     1111.4166,
+     1114.2807,
+     1104.6743,
+     1103.1682,
+     1091.2557,
+     1094.9852,
+     1111.6042,
+     1118.8246,
+     1102.4421,
+     1098.9791,
+     1097.1872,
+     1087.3848,
+     1131.4264,
+     1144.7229,
+     1087.1902,
+     1091.1569,
+     1079.8203,
+     1080.2821,
+     1084.5474,
+     1093.7163,
+     1102.5086,
+     1096.5249,
+     1089.6003,
+     1087.0961,
+     1076.7375,
+     1100.4823,
+     1087.1603,
+     1096.495,
+     1099.0535,
+     1092.9096,
+     1085.0051
+    ],
+    "peak": [
+     23.9536,
+     23.6254,
+     23.5942,
+     23.9536,
+     23.7661,
+     23.6723,
+     25.7661,
+     25.4379,
+     25.4067,
+     24.0473,
+     23.9692,
+     23.8911,
+     24.0473,
+     23.6567,
+     23.8442,
+     23.5942,
+     25.4223,
+     23.9536,
+     23.7348,
+     24.0473,
+     23.6098,
+     24.6879,
+     24.9848,
+     24.1098,
+     24.0473,
+     23.8911,
+     24.0786,
+     24.0317,
+     23.8598,
+     23.8598,
+     23.5942,
+     23.6723,
+     23.6254,
+     23.6567,
+     23.6411,
+     24.0786,
+     23.6411,
+     24.0786,
+     23.6098,
+     24.0473
+    ]
+   }
+  }
+ }
+}
