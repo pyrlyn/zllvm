@@ -97,10 +97,13 @@ fn isBitcode(ir: []const u8) bool {
 /// `failed` has to be checked after every step that can report one.
 const Reporter = struct {
     diagnostics: ?*Diagnostics,
+    /// LLVM reported a warning or an error.
+    reported: bool = false,
     failed: bool = false,
     out_of_memory: bool = false,
 
     fn add(self: *Reporter, severity: Severity, message: []const u8) void {
+        self.reported = true;
         if (severity == .@"error") self.failed = true;
         const d = self.diagnostics orelse return;
         d.add(severity, message) catch {
@@ -136,6 +139,35 @@ const Reporter = struct {
         self.add(severity, std.mem.span(text));
     }
 };
+
+/// Whether the parser has run LLVM's verifier on this module and found nothing wrong.
+///
+/// It does so for every module whose debug info has the current version (`UpgradeDebugInfo` in LLVM's
+/// AutoUpgrade.cpp), which is nearly every debug build, and ends the process if the module is invalid. If only the
+/// debug info is invalid, it reports a warning and removes it.
+///
+/// This reads the version as the parser does, from the first flag with that name. `LLVMGetModuleFlag` and its
+/// relatives cast the operands without a check, so they are not safe before the module is verified. Whatever is
+/// unusual counts as not verified.
+fn parserVerified(module: c.LLVMModuleRef, reporter: *const Reporter) bool {
+    if (reporter.reported) return false;
+    var buffer: [64]c.LLVMValueRef = undefined; // clang writes about five
+    const count = c.LLVMGetNamedMetadataNumOperands(module, "llvm.module.flags");
+    if (count > buffer.len) return false;
+    c.LLVMGetNamedMetadataOperands(module, "llvm.module.flags", &buffer);
+    for (buffer[0..count]) |flag| {
+        var operands: [3]c.LLVMValueRef = undefined; // behavior, name, value
+        if (c.LLVMGetMDNodeNumOperands(flag) != operands.len) return false;
+        c.LLVMGetMDNodeOperands(flag, &operands);
+        if (c.LLVMIsAMDString(operands[1]) == null) return false;
+        var len: c_uint = 0;
+        const name = c.LLVMGetMDString(operands[1], &len);
+        if (!std.mem.eql(u8, name[0..len], "Debug Info Version")) continue;
+        const version = c.LLVMIsAConstantInt(operands[2]) orelse return false;
+        return c.LLVMConstIntGetZExtValue(version) == c.LLVMDebugMetadataVersion();
+    }
+    return false;
+}
 
 fn runPasses(module: c.LLVMModuleRef, machine: c.LLVMTargetMachineRef, passes: [*:0]const u8, reporter: *Reporter) Error!void {
     const options = c.LLVMCreatePassBuilderOptions();
@@ -235,12 +267,14 @@ pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, options: Options
     defer c.LLVMDisposeModule(module);
     try reporter.check(error.InvalidIr);
     options.enter(.verify);
-    msg = null;
-    if (c.LLVMVerifyModule(module, c.LLVMReturnStatusAction, &msg) != 0) {
-        reporter.take(msg);
-        return reporter.fail(error.InvalidModule);
+    if (!parserVerified(module, &reporter)) {
+        msg = null;
+        if (c.LLVMVerifyModule(module, c.LLVMReturnStatusAction, &msg) != 0) {
+            reporter.take(msg);
+            return reporter.fail(error.InvalidModule);
+        }
+        c.LLVMDisposeMessage(msg); // set, and empty, for a valid module as well
     }
-    c.LLVMDisposeMessage(msg); // set, and empty, for a valid module as well
 
     options.enter(.target);
     const default_triple = c.LLVMGetDefaultTargetTriple();
@@ -411,6 +445,74 @@ test "a parsed module that breaks the IR rules is rejected" {
     defer diagnostics.deinit();
     try std.testing.expectError(error.InvalidModule, emitObject(std.testing.allocator, ir, .{ .mode = .debug, .diagnostics = &diagnostics }));
     try std.testing.expect(std.mem.indexOf(u8, diagnostics.list.items[0].message, "dominate") != null);
+}
+
+const invalid_function = "define i32 @f(i1 %c) {\n br i1 %c, label %a, label %b\na:\n %x = add i32 1, 2\n br label %b\nb:\n ret i32 %x\n}\n";
+
+/// Returns a copy of the old descriptor. Closing it instead would make LLVM abort at exit, over the failed write.
+fn silenceStderr() c_int {
+    const copy = std.c.dup(2);
+    const null_device = std.c.open("/dev/null", .{ .ACCMODE = .WRONLY });
+    _ = std.c.dup2(null_device, 2);
+    _ = std.c.close(null_device);
+    return copy;
+}
+
+test "an invalid module with debug info never becomes an object" {
+    // `parserVerified` relies on the parser for these, and LLVM ends the process there. If a new LLVM stops
+    // verifying in the parser, the child returns and this fails.
+    const ir = invalid_function ++ "!llvm.module.flags = !{!0}\n!0 = !{i32 2, !\"Debug Info Version\", i32 3}";
+    const child = std.c.fork();
+    try std.testing.expect(child >= 0);
+    if (child == 0) {
+        _ = silenceStderr(); // LLVM's message
+        const obj = emitObject(std.heap.c_allocator, ir, .{ .mode = .debug }) catch std.c._exit(100);
+        std.heap.c_allocator.free(obj);
+        std.c._exit(0);
+    }
+    var status: c_int = 0;
+    try std.testing.expectEqual(child, std.c.waitpid(child, &status, 0));
+    try std.testing.expect(status != 0);
+}
+
+test "a module that the parser did not verify is verified" {
+    for ([_][]const u8{
+        // No debug info; an old version; flags that are malformed, with the current version after them.
+        "",
+        "!llvm.module.flags = !{!0}\n!0 = !{i32 2, !\"Debug Info Version\", i32 2}",
+        "!llvm.module.flags = !{!0, !1}\n!0 = !{i32 2, !\"Debug Info Version\", !\"x\"}\n!1 = !{i32 2, !\"Debug Info Version\", i32 3}",
+        "!llvm.module.flags = !{!0, !1}\n!0 = !{i32 2, !\"Debug Info Version\", null}\n!1 = !{i32 2, !\"Debug Info Version\", i32 3}",
+    }) |flags| {
+        const ir = try std.mem.concat(std.testing.allocator, u8, &.{ invalid_function, flags });
+        defer std.testing.allocator.free(ir);
+        try std.testing.expectError(error.InvalidModule, emitObject(std.testing.allocator, ir, .{ .mode = .debug }));
+    }
+}
+
+test "invalid debug info is removed with a warning" {
+    // The compile unit is not listed in !llvm.dbg.cu.
+    const ir =
+        \\define void @f() !dbg !2 {
+        \\  ret void
+        \\}
+        \\!llvm.module.flags = !{!0}
+        \\!0 = !{i32 2, !"Debug Info Version", i32 3}
+        \\!1 = !DIFile(filename: "f.c", directory: "/")
+        \\!2 = distinct !DISubprogram(name: "f", file: !1, type: !4, unit: !3, spFlags: DISPFlagDefinition)
+        \\!3 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1)
+        \\!4 = !DISubroutineType(types: !{null})
+    ;
+    var diagnostics: Diagnostics = .init(std.testing.allocator);
+    defer diagnostics.deinit();
+    const stderr = silenceStderr(); // the parser prints the details there
+    const result = emitObject(std.testing.allocator, ir, .{ .mode = .debug, .diagnostics = &diagnostics });
+    _ = std.c.dup2(stderr, 2);
+    _ = std.c.close(stderr);
+    const obj = try result;
+    defer std.testing.allocator.free(obj);
+    try std.testing.expectEqual(1, diagnostics.list.items.len);
+    try std.testing.expectEqual(Severity.warning, diagnostics.list.items[0].severity);
+    try std.testing.expect(std.mem.indexOf(u8, obj, "__debug_info") == null);
 }
 
 test "supported triples" {
