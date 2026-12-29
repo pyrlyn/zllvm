@@ -1,0 +1,558 @@
+{
+ "meta": {
+  "harness": "tools/bench.zig",
+  "started": "2026-12-29T13:34:34+00:00",
+  "host": {
+   "model": "Mac15,9",
+   "cpu": "Apple M3 Max",
+   "cores": 16,
+   "memory_gib": 64,
+   "os": "27.0.1 26A434",
+   "xcode": "Xcode 27.3, Build version 27C47",
+   "sdk": "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk",
+   "linker": "@(#)PROGRAM:ld PROJECT:ld-27200"
+  },
+  "repo": {
+   "commit": "7f991d0c4d6274dd3b85626976ded03b9a93d18a",
+   "dirty": false
+  },
+  "llvm_pin": {
+   "LLVM_REPO": "https://github.com/llvm/llvm-project",
+   "LLVM_TAG": "llvmorg-23.1.8",
+   "LLVM_SHA": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
+  },
+  "toolchains": {
+   "base": {
+    "bin": "/private/tmp/claude-501/s/983996298755/scratchpad/zllvm-base",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm-base": "4f20afcd7a066aa41d8d2030217c9389f5557ad4ac2db7d311ef51b303fd28a5"
+    }
+   },
+   "zllvm": {
+    "bin": "~/GitHub/_worktrees/zllvm-zig-d1-launch/.zig-cache/o/470b63bd7e2cefd336da09f4afd27913/zllvm",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm": "39509e6f7a8410e07013cfe0cd31077819ece80b21c32a24ee6754ca6feee9ca"
+    }
+   },
+   "control": {
+    "bin": "~/GitHub/_worktrees/zllvm-zig-d1-launch/.zig-cache/bench/control",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "control": "aaf5490ff795f2a48eb7a4ef8086f1dfcc90a7bec6be33b9ecefd75c144326cb"
+    }
+   }
+  },
+  "protocol": {
+   "rounds": 15,
+   "warmup_rounds": 1,
+   "suites": "tu",
+   "condition": "process-cold, page-cache-warm",
+   "case": "Verifier/release"
+  },
+  "load_start": [
+   7.16357421875
+  ],
+  "load_end": [
+   5.58984375
+  ],
+  "load_per_round": [
+   7.08935546875,
+   7.001953125,
+   6.84130859375,
+   6.32421875,
+   6.3779296875,
+   6.267578125,
+   5.9921875,
+   5.75244140625,
+   5.69189453125,
+   5.357421875,
+   5.16845703125,
+   5.15478515625,
+   5.38232421875,
+   4.86181640625,
+   4.79248046875,
+   4.64892578125
+  ]
+ },
+ "text_bytes": {
+  "APInt/debug": {
+   "base": 66052,
+   "zllvm": 66052,
+   "control": 66052
+  },
+  "APInt/release": {
+   "base": 94796,
+   "zllvm": 94796,
+   "control": 94796
+  },
+  "CommandLine/debug": {
+   "base": 211088,
+   "zllvm": 211088,
+   "control": 211088
+  },
+  "CommandLine/release": {
+   "base": 96728,
+   "zllvm": 96728,
+   "control": 96728
+  },
+  "Verifier/debug": {
+   "base": 602788,
+   "zllvm": 602788,
+   "control": 602788
+  },
+  "Verifier/release": {
+   "base": 243908,
+   "zllvm": 243908,
+   "control": 243908
+  },
+  "DAGCombiner/debug": {
+   "base": 1509652,
+   "zllvm": 1509652,
+   "control": 1509652
+  },
+  "DAGCombiner/release": {
+   "base": 677608,
+   "zllvm": 677608,
+   "control": 677608
+  }
+ },
+ "sizes": {
+  "APInt/debug": {
+   "base": {
+    "object": 393416,
+    "object_text": 66052,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 393416,
+    "object_text": 66052,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 393416,
+    "object_text": 66052,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "APInt/release": {
+   "base": {
+    "object": 119752,
+    "object_text": 94796,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 119752,
+    "object_text": 94796,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 119752,
+    "object_text": 94796,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "CommandLine/debug": {
+   "base": {
+    "object": 1797888,
+    "object_text": 211088,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 1797888,
+    "object_text": 211088,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 1797888,
+    "object_text": 211088,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "CommandLine/release": {
+   "base": {
+    "object": 215232,
+    "object_text": 96728,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 215232,
+    "object_text": 96728,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 215232,
+    "object_text": 96728,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "Verifier/debug": {
+   "base": {
+    "object": 6709616,
+    "object_text": 602788,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 6709616,
+    "object_text": 602788,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 6709616,
+    "object_text": 602788,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "Verifier/release": {
+   "base": {
+    "object": 503392,
+    "object_text": 243908,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 503392,
+    "object_text": 243908,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 503392,
+    "object_text": 243908,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "DAGCombiner/debug": {
+   "base": {
+    "object": 11043248,
+    "object_text": 1509652,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 11043248,
+    "object_text": 1509652,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 11043248,
+    "object_text": 1509652,
+    "executable": 0,
+    "linked_text": 0
+   }
+  },
+  "DAGCombiner/release": {
+   "base": {
+    "object": 1007000,
+    "object_text": 677608,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "zllvm": {
+    "object": 1007000,
+    "object_text": 677608,
+    "executable": 0,
+    "linked_text": 0
+   },
+   "control": {
+    "object": 1007000,
+    "object_text": 677608,
+    "executable": 0,
+    "linked_text": 0
+   }
+  }
+ },
+ "identical": {
+  "APInt/debug": true,
+  "APInt/release": true,
+  "CommandLine/debug": true,
+  "CommandLine/release": true,
+  "Verifier/debug": true,
+  "Verifier/release": true,
+  "DAGCombiner/debug": true,
+  "DAGCombiner/release": true
+ },
+ "samples": {
+  "tu/Verifier/release": {
+   "base": {
+    "wall": [
+     2156.0148,
+     2151.3258,
+     2131.9001,
+     2308.5435,
+     2219.3984,
+     2268.3975,
+     2140.1586,
+     2108.3146,
+     2118.2965,
+     2098.1696,
+     2146.1401,
+     2133.311,
+     2215.3968,
+     2129.8078,
+     2131.7741
+    ],
+    "cpu": [
+     2151.426,
+     2148.064,
+     2129.556,
+     2299.02,
+     2216.815,
+     2222.39,
+     2138.058,
+     2106.032,
+     2115.606,
+     2095.893,
+     2142.129,
+     2131.165,
+     2205.466,
+     2127.333,
+     2129.459
+    ],
+    "instr": [
+     22746.9597,
+     22746.8401,
+     22751.6055,
+     22758.4075,
+     22747.4199,
+     22745.9611,
+     22748.8847,
+     22749.8173,
+     22747.0235,
+     22743.084,
+     22742.3252,
+     22752.3689,
+     22756.5208,
+     22747.9254,
+     22744.861
+    ],
+    "cycles": [
+     7857.0529,
+     7848.1485,
+     7819.2701,
+     8270.7779,
+     8071.6069,
+     8065.7784,
+     7877.2685,
+     7817.8824,
+     7829.9378,
+     7800.0337,
+     7899.7666,
+     7830.8247,
+     7978.0052,
+     7811.5209,
+     7810.2452
+    ],
+    "peak": [
+     106.0943,
+     107.3755,
+     106.2818,
+     108.1724,
+     106.8755,
+     109.9536,
+     108.0161,
+     106.8599,
+     107.5317,
+     106.3911,
+     106.7349,
+     106.1724,
+     106.5005,
+     105.9068,
+     107.8911
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     2123.4477,
+     2156.4757,
+     2146.9825,
+     2111.4019,
+     2179.503,
+     2161.986,
+     2155.9964,
+     2110.1684,
+     2108.1233,
+     2085.4119,
+     2231.4466,
+     2185.7938,
+     2078.6323,
+     2074.9744,
+     2080.4045
+    ],
+    "cpu": [
+     2122.013,
+     2152.593,
+     2139.553,
+     2108.676,
+     2176.491,
+     2159.413,
+     2153.217,
+     2107.853,
+     2105.896,
+     2083.291,
+     2229.081,
+     2182.116,
+     2076.088,
+     2073.128,
+     2076.762
+    ],
+    "instr": [
+     22523.5334,
+     22525.356,
+     22519.325,
+     22521.215,
+     22515.7433,
+     22525.0557,
+     22512.4959,
+     22518.7593,
+     22528.6344,
+     22521.7621,
+     22536.9646,
+     22536.3363,
+     22519.924,
+     22523.3191,
+     22521.6855
+    ],
+    "cycles": [
+     7781.7652,
+     7948.9469,
+     7875.5992,
+     7753.2534,
+     7921.9144,
+     7808.1336,
+     7879.5294,
+     7740.9553,
+     7752.6693,
+     7742.6585,
+     7897.7718,
+     7984.4448,
+     7710.7039,
+     7715.4332,
+     7723.8438
+    ],
+    "peak": [
+     104.4224,
+     110.4224,
+     107.0005,
+     105.8286,
+     104.5161,
+     106.3911,
+     106.8443,
+     107.1568,
+     109.2193,
+     106.2349,
+     105.813,
+     106.9849,
+     104.5474,
+     106.2193,
+     106.2818
+    ]
+   },
+   "control": {
+    "wall": [
+     2173.488,
+     2115.4675,
+     2150.4019,
+     2346.0894,
+     2208.3411,
+     2256.291,
+     2227.1737,
+     2156.3037,
+     2174.5424,
+     2134.6346,
+     2226.0814,
+     2132.0067,
+     2131.1769,
+     2191.9046,
+     2131.2003
+    ],
+    "cpu": [
+     2169.524,
+     2113.485,
+     2148.104,
+     2328.732,
+     2205.594,
+     2251.352,
+     2220.788,
+     2153.989,
+     2170.415,
+     2131.793,
+     2223.409,
+     2129.703,
+     2129.108,
+     2186.124,
+     2128.973
+    ],
+    "instr": [
+     22746.4697,
+     22746.5057,
+     22748.2146,
+     22774.0202,
+     22768.5998,
+     22766.7695,
+     22766.2139,
+     22763.3724,
+     22764.48,
+     22750.4447,
+     22758.0467,
+     22747.9268,
+     22764.193,
+     22770.215,
+     22744.0217
+    ],
+    "cycles": [
+     7922.7229,
+     7829.3924,
+     7860.0437,
+     8475.9306,
+     8004.6646,
+     8120.2219,
+     8062.4505,
+     7895.5527,
+     7947.7035,
+     7851.3583,
+     7915.7827,
+     7823.2449,
+     7827.8024,
+     7996.5238,
+     7832.3239
+    ],
+    "peak": [
+     110.563,
+     105.3599,
+     106.438,
+     105.7349,
+     102.5474,
+     105.4849,
+     104.9536,
+     102.8286,
+     102.4693,
+     107.2349,
+     109.7662,
+     106.0942,
+     104.5786,
+     107.9849,
+     107.6568
+    ]
+   }
+  }
+ }
+}

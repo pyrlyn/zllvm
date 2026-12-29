@@ -12,7 +12,7 @@
 //! --rounds N       measured rounds (default 10)
 //! --label NAME     end of the directory name under bench/results (default zig)
 const std = @import("std");
-const backend = @import("zllvm");
+const stage_names = @import("stages.zig").names;
 const corpus = @import("corpus.zig");
 const measure = @import("measure.zig");
 const Context = corpus.Context;
@@ -105,7 +105,7 @@ const Bench = struct {
         try b.cases.append(b.ctx.arena, case);
     }
 
-    fn startupCases(b: *Bench, self: []const u8) !void {
+    fn startupCases(b: *Bench, stages: []const u8) !void {
         const empty = try b.ctx.path(&.{ b.ctx.work, "empty.bc" });
         const source = try b.ctx.path(&.{ b.ctx.work, "empty.c" });
         try b.ctx.write(source, "");
@@ -117,7 +117,7 @@ const Bench = struct {
                 run.* = .{ .commands = try b.one(Argv, try b.compile(side, mode, empty, out)), .outputs = try b.one([]const u8, out) };
             }
             try b.add(.{ .name = try b.ctx.format("startup/empty/{t}", .{mode}), .runs = runs });
-            try b.stageCase("empty", mode, self, &.{empty});
+            try b.stageCase("empty", mode, stages, &.{empty});
         }
     }
 
@@ -125,13 +125,13 @@ const Bench = struct {
         return b.ctx.arena.dupe(T, &.{item});
     }
 
-    fn stageCase(b: *Bench, name: []const u8, mode: Mode, self: []const u8, inputs: []const []const u8) !void {
+    fn stageCase(b: *Bench, name: []const u8, mode: Mode, stages: []const u8, inputs: []const []const u8) !void {
         const arena = b.ctx.arena;
         const commands = try arena.alloc(Argv, inputs.len);
         const outputs = try arena.alloc([]const u8, inputs.len);
         for (inputs, commands, outputs, 0..) |in, *command, *out, i| {
             out.* = try b.ctx.format("{s}/{s}.{t}.stages.{d}.o", .{ b.ctx.work, name, mode, i });
-            command.* = try b.argv(&.{ self, stages_flag, @tagName(mode), in, out.* });
+            command.* = try b.argv(&.{ stages, @tagName(mode), in, out.* });
         }
         const runs = try arena.alloc(?Run, b.sides.len);
         @memset(runs, null);
@@ -142,7 +142,7 @@ const Bench = struct {
     }
 
     /// Compile, stages, link and run of one program in one mode; also records the sizes.
-    fn programCases(b: *Bench, p: corpus.Program, mode: Mode, inputs: []const []const u8, self: []const u8, group: []const u8) !void {
+    fn programCases(b: *Bench, p: corpus.Program, mode: Mode, inputs: []const []const u8, stages: []const u8, group: []const u8) !void {
         const arena = b.ctx.arena;
         const linked = p.kind.len != 0 and !std.mem.eql(u8, group, "tu");
         const compile_runs = try arena.alloc(?Run, b.sides.len);
@@ -186,7 +186,7 @@ const Bench = struct {
         const name = try b.ctx.format("{s}/{t}", .{ p.name, mode });
         try b.sizes.append(arena, .{ .name = name, .values = sizes, .identical = identical });
         try b.add(.{ .name = try b.ctx.format("{s}/{s}", .{ group, name }), .runs = compile_runs });
-        try b.stageCase(p.name, mode, self, inputs);
+        try b.stageCase(p.name, mode, stages, inputs);
         if (!linked) return;
         try b.add(.{ .name = try b.ctx.format("link/{s}", .{name}), .runs = link_runs });
         // The speed of generated code is a goal of release only.
@@ -222,43 +222,6 @@ fn textSize(data: []const u8) !u64 {
         offset += command.cmdsize;
     }
     return total;
-}
-
-// Stages: this program, started again with `stages_flag`, does what src/main.zig does and notes its own resource
-// usage whenever a stage begins. `process` is what is left of the whole process: launch, dynamic linking, exit.
-
-const stages_flag = "--measure-stages";
-const stage_names = [_][]const u8{"read"} ++ std.meta.fieldNames(backend.Stage) ++ [_][]const u8{ "write", "process" };
-const Mark = struct { wall: u64, sample: Sample };
-var marks: [stage_names.len]Mark = undefined; // the backend's callback takes no context
-var mark_count: usize = 0;
-
-fn mark() void {
-    marks[mark_count] = .{ .wall = measure.clock(), .sample = measure.ownUsage() catch std.process.abort() };
-    mark_count += 1;
-}
-
-fn onStage(stage: backend.Stage) void {
-    std.debug.assert(std.mem.eql(u8, stage_names[mark_count], @tagName(stage)));
-    mark();
-}
-
-fn measureStages(init: std.process.Init, args: []const []const u8) !void {
-    const allocator = init.arena.allocator();
-    const dir = std.Io.Dir.cwd();
-    mark();
-    const ir = try dir.readFileAlloc(init.io, args[1], allocator, .limited(256 * 1024 * 1024));
-    const object = try backend.emitObject(allocator, ir, .{ .mode = std.meta.stringToEnum(backend.Mode, args[0]).?, .on_stage = onStage });
-    mark();
-    const file = try dir.createFile(init.io, args[2], .{ .exclusive = true });
-    try file.writeStreamingAll(init.io, object);
-    file.close(init.io);
-    mark();
-    var buffer: [1024]u8 = undefined;
-    var out = std.Io.File.stdout().writer(init.io, &buffer);
-    for (marks[0 .. mark_count - 1], marks[1..mark_count]) |a, b|
-        try out.interface.print("{d} {d} {d} {d}\n", .{ @as(f64, @floatFromInt(b.wall - a.wall)) / 1e6, b.sample.instr - a.sample.instr, b.sample.cycles - a.sample.cycles, b.sample.peak });
-    try out.interface.flush();
 }
 
 fn readStages(text: []const u8, process: Sample, sums: *[stage_names.len]Sample) !void {
@@ -304,7 +267,6 @@ pub fn main(init: std.process.Init) !void {
     var args: std.ArrayList([]const u8) = .empty;
     const all = try init.minimal.args.toSlice(arena);
     for (all[1..]) |a| try args.append(arena, a);
-    if (args.items.len == 4 and std.mem.eql(u8, args.items[0], stages_flag)) return measureStages(init, args.items[1..]);
 
     const rounds = try std.fmt.parseInt(usize, corpus.takeOption(&args, "--rounds") orelse "10", 10);
     const suite = corpus.takeOption(&args, "--suite") orelse "startup,compile,stages,link,run";
@@ -320,9 +282,10 @@ pub fn main(init: std.process.Init) !void {
             if (std.mem.eql(u8, w, k)) break;
         } else corpus.fatal("unknown suite {s}", .{w});
     }
+    const stages_path = corpus.takeOption(&args, "--stages") orelse corpus.fatal("missing --stages", .{});
+    const stages = try std.Io.Dir.cwd().realPathFileAlloc(init.io, stages_path, arena);
     const ctx: Context = try .init(init, &args, "bench");
     if (args.items.len != 0) corpus.fatal("unknown option {s}", .{args.items[0]});
-    const self = try std.process.executablePathAlloc(init.io, arena);
 
     var sides: std.ArrayList(Side) = .empty;
     if (base) |path| {
@@ -347,7 +310,7 @@ pub fn main(init: std.process.Init) !void {
     const started = std.mem.trim(u8, try ctx.exec(&.{ "/bin/date", "-u", "+%Y%m%dT%H%M%S" }), " \n");
 
     // Inputs come from the pinned clang once, so that every side reads the same bytes.
-    if (has(suite, "startup")) try b.startupCases(self);
+    if (has(suite, "startup")) try b.startupCases(stages);
     const groups = [_]struct { name: []const u8, programs: []const corpus.Program }{
         .{ .name = "compile", .programs = if (has(suite, "compile") or has(suite, "stages") or has(suite, "link") or has(suite, "run")) ctx.manifest.programs else &.{} },
         .{ .name = "tu", .programs = if (has(suite, "tu")) try largeFiles(ctx) else &.{} },
@@ -361,7 +324,7 @@ pub fn main(init: std.process.Init) !void {
         for (group.programs) |p| for (modes) |mode| {
             var paths: std.ArrayList([]const u8) = .empty;
             for (inputs.items) |in| if (in.mode == mode and std.mem.eql(u8, in.program.name, p.name)) try paths.append(arena, in.path);
-            try b.programCases(p, mode, paths.items, self, group.name);
+            try b.programCases(p, mode, paths.items, stages, group.name);
         };
     }
 
@@ -658,7 +621,7 @@ const Outcome = struct {
 
 test "text size counts only __text sections" {
     try std.testing.expectError(error.NotMachO, textSize("not a Mach-O file, but long enough to hold a header"));
-    const object = try backend.emitObject(std.testing.allocator, "define i32 @f() { ret i32 1 }", .{ .mode = .release });
+    const object = try @import("zllvm").emitObject(std.testing.allocator, "define i32 @f() { ret i32 1 }", .{ .mode = .release });
     defer std.testing.allocator.free(object);
     try std.testing.expectEqual(@as(u64, 8), try textSize(object)); // mov and ret
 }
