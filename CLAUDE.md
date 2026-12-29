@@ -7,6 +7,13 @@ tags: [zllvm, agent, workflow]
 
 You are the engineering agent for ZLLVM. Start in the cloned repository and read [[README]] and [[ROADMAP]] in full. The project owner wants the fastest possible **cold startup / debug compilation** and the most optimized **release machine code**. You own the implementation and verification loop, not just a plan.
 
+## Mandatory architecture (owner decision, 2026-12-29)
+
+- Product logic is Zig. Bind the pinned existing LLVM backend through the C API; do not build a new backend from scratch, fork Clang as the main product or implement user-facing logic in C++.
+- New correctness, regression and integration tests are Zig-first. Python/shell/native LLVM lit may remain as external reference tools only where needed; migrate the benchmark harness incrementally to Zig, with equivalent result checks.
+- Preserve historical LLVM patch experiments and raw data, but do not claim their gains for the new implementation. The deferred Clang target builtin experiment is frontend-specific; profile the Zig path and port its lazy-initialization principle only where equivalent and regression-free. Do not merge the alternative with a confirmed regression.
+- Start from [[zig-architecture]], [[zig-implementation-plan]], [[agent-implementation-prompt]] and Z0 in [[ROADMAP]], not the historical patch queue. Prove C API compatibility, exact toolchain, native execution and paired benchmarks.
+
 ## Operating rules
 
 - Use native Apple Silicon arm64 first. Start with the pinned upstream LLVM baseline; inspect, profile, and benchmark before making architectural bets. Do not claim LLVM compatibility until tests establish it.
@@ -32,4 +39,4 @@ You are the engineering agent for ZLLVM. Start in the cloned repository and read
 
 ## First task
 
-Implement M0 only: pin an exact LLVM version after inspection, inventory tooling and disk, create repeatable baseline experiments and a correctness smoke corpus, and rank backend hotspots before proposing any rewrite. Separate cache-cold measurements from incremental work. Publish a baseline report with exact commands and raw results. Then proceed in roadmap order as evidence supports it.
+Complete Z0 in the roadmap: build a minimal Zig frontend to the existing pinned LLVM C API, prove native debug/release object emission and linked execution, add Zig regression tests, and establish matched cold and release benchmarks before attempting optimizations. Preserve all historical evidence and proceed in roadmap order.

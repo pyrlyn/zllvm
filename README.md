@@ -5,6 +5,12 @@
 
 ZLLVM is an experimental high-performance compiler backend. Its mission is to achieve **the fastest possible cold start** and **the highest-quality optimized machine code**.
 
+## Architecture
+
+ZLLVM's own implementation is **Zig-first**. It consumes LLVM IR and uses the existing pinned LLVM backend through its C API (not a subprocess per compilation). Zig owns inputs, pipeline selection, optimization policy, orchestration, diagnostics and measurement. Upstream LLVM remains a dependency; historical C++ patches are retained as research, not the primary implementation. New tests should be Zig tests whenever possible; Python and other tools are reserved for external harnesses or capabilities not yet covered by Zig.
+
+See [the Zig architecture](docs/zig-architecture.md), [implementation plan](docs/zig-implementation-plan.md), and [agent prompt](docs/agent-implementation-prompt.md).
+
 ## Goals
 
 ### Debug: fastest cold start
@@ -38,4 +44,4 @@ An optimization may be accepted with **any measurable, reproducible positive imp
 
 ## Status
 
-Early-stage project. These are project goals, not claims of current performance. The upstream baseline (LLVM 23.1.8 on Apple Silicon) is measured and its bottlenecks are ranked in [docs/M0-baseline-report.md](docs/M0-baseline-report.md); no ZLLVM optimization has been accepted yet. Plan: [ROADMAP.md](ROADMAP.md); current work queue: [docs/next-steps.md](docs/next-steps.md).
+Early-stage project. These are project goals, not claims of current performance. The upstream baseline (LLVM 23.1.8 on Apple Silicon) is measured and its bottlenecks are ranked in [docs/M0-baseline-report.md](docs/M0-baseline-report.md); no ZLLVM optimization has been accepted yet. The previous LLVM-patch experiment is historical evidence, not an accepted result for the Zig implementation. Plan: [ROADMAP.md](ROADMAP.md); current work queue: [docs/next-steps.md](docs/next-steps.md).

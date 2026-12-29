@@ -9,6 +9,10 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-29 — Zig-first direction
+
+Owner requires Zig implementation and Zig tests wherever possible. See [[zig-architecture]] and Z0 in [[ROADMAP]]. Existing commits are already in main; the uncommitted lazy Clang builtins experiment is separate, frontend-specific, and not safe to merge wholesale. Its measured regression in the alternative needs owner approval if ever proposed. Preserve prior control data and the C++ experiments; investigate equivalent lazy initialization in the Zig path based on fresh measurements.
+
 ## 2026-12-27 — Localizer scan fixed (patch 0001), controls added to the protocol
 
 - Evidence: [[M2-localizer-report]]. Patch
