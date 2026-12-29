@@ -1,0 +1,4 @@
+# Platform that the recorded evidence was made on. mise cannot install these; keep KEY=VALUE only.
+PLATFORM_ARCH=arm64
+PLATFORM_XCODE=27C47
+PLATFORM_SDK=27.3
