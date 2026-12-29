@@ -3,14 +3,34 @@ const backend = @import("zllvm");
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
+    const io = init.io;
     const args = try init.minimal.args.toSlice(allocator);
-    if (args.len != 4) {
-        std.debug.print("usage: zllvm <debug|release> <input.ll> <output.o>\n", .{});
-        return error.InvalidArguments;
-    }
-    const mode = std.meta.stringToEnum(backend.Mode, args[1]) orelse return error.InvalidMode;
+    if (args.len != 4) fatal("usage: zllvm <debug|release> <input.ll|input.bc> <output.o>", .{});
+    const mode = std.meta.stringToEnum(backend.Mode, args[1]) orelse
+        fatal("zllvm: error: unknown mode '{s}'; use debug or release", .{args[1]});
+    const input = args[2];
+    const output = args[3];
     const dir = std.Io.Dir.cwd();
-    const ir = try dir.readFileAlloc(init.io, args[2], allocator, .limited(256 * 1024 * 1024));
-    const object = try backend.emitObject(allocator, ir, mode);
-    try dir.writeFile(init.io, .{ .sub_path = args[3], .data = object, .flags = .{ .exclusive = true } });
+    const ir = dir.readFileAlloc(io, input, allocator, .limited(256 * 1024 * 1024)) catch |err|
+        fatal("zllvm: error: cannot read '{s}': {t}", .{ input, err });
+
+    var diagnostics: backend.Diagnostics = .init(allocator);
+    const result = backend.emitObject(allocator, ir, mode, &diagnostics);
+    for (diagnostics.list.items) |d| std.debug.print("zllvm: {t}: {s}\n", .{ d.severity, d.message });
+    const object = result catch |err| fatal("zllvm: error: cannot compile '{s}': {t}", .{ input, err });
+
+    // Never overwrites, and leaves no partial object behind.
+    const file = dir.createFile(io, output, .{ .exclusive = true }) catch |err|
+        fatal("zllvm: error: cannot create '{s}': {t}", .{ output, err });
+    file.writeStreamingAll(io, object) catch |err| {
+        file.close(io);
+        dir.deleteFile(io, output) catch {};
+        fatal("zllvm: error: cannot write '{s}': {t}", .{ output, err });
+    };
+    file.close(io);
+}
+
+fn fatal(comptime format: []const u8, args: anytype) noreturn {
+    std.debug.print(format ++ "\n", args);
+    std.process.exit(1);
 }

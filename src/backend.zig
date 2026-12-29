@@ -12,49 +12,231 @@ pub const CompileError = error{
     OptimizationFailed,
     ObjectEmissionFailed,
 };
+pub const Error = CompileError || std.mem.Allocator.Error;
+
+pub const Severity = enum { warning, @"error" };
+pub const Diagnostic = struct { severity: Severity, message: []const u8 };
+
+/// Messages of one compile, in the order LLVM reported them. The caller owns it.
+pub const Diagnostics = struct {
+    allocator: std.mem.Allocator,
+    list: std.ArrayList(Diagnostic) = .empty,
+
+    pub fn init(allocator: std.mem.Allocator) Diagnostics {
+        return .{ .allocator = allocator };
+    }
+
+    pub fn deinit(self: *Diagnostics) void {
+        for (self.list.items) |d| self.allocator.free(d.message);
+        self.list.deinit(self.allocator);
+        self.* = undefined;
+    }
+
+    fn add(self: *Diagnostics, severity: Severity, message: []const u8) std.mem.Allocator.Error!void {
+        const copy = try self.allocator.dupe(u8, std.mem.trimEnd(u8, message, "\n"));
+        errdefer self.allocator.free(copy);
+        try self.list.append(self.allocator, .{ .severity = severity, .message = copy });
+    }
+};
+
+/// The data layout of arm64 macOS. Textual IR that declares no layout is parsed with it, because the parser
+/// derives the alignment of loads, stores and allocas from the layout. It is checked against the target machine.
+pub const native_layout = "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32";
 
 // 0: not initialized, 1: initializing, 2: initialized, 3: failed.
 // Only object generation registers the native target; malformed IR does not.
 var native_state = std.atomic.Value(u8).init(0);
 fn initializeNative() CompileError!void {
     if (native_state.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
-        const ok = c.LLVMInitializeNativeTarget() == 0 and c.LLVMInitializeNativeAsmPrinter() == 0;
+        // The parser is what assembles inline assembly; without it LLVM aborts the process.
+        const ok = c.LLVMInitializeNativeTarget() == 0 and
+            c.LLVMInitializeNativeAsmPrinter() == 0 and
+            c.LLVMInitializeNativeAsmParser() == 0;
         native_state.store(if (ok) 2 else 3, .release);
     }
     while (native_state.load(.acquire) == 1) std.atomic.spinLoopHint();
     if (native_state.load(.acquire) != 2) return error.TargetInitializationFailed;
 }
 
-/// Owns the returned bytes. No process spawning, fallback, or frontend.
-pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, mode: Mode) (CompileError || std.mem.Allocator.Error)![]u8 {
+/// arm64 macOS only. The triple keeps its spelling and version: they set the object's minimum OS version.
+fn isSupportedTriple(triple: []const u8) bool {
+    var parts = std.mem.splitScalar(u8, triple, '-');
+    const arch = parts.next() orelse return false;
+    if (!std.mem.eql(u8, arch, "arm64") and !std.mem.eql(u8, arch, "aarch64")) return false;
+    if (!std.mem.eql(u8, parts.next() orelse return false, "apple")) return false;
+    const os = parts.next() orelse return false;
+    if (parts.next() != null) return false; // an environment, such as a simulator
+    for ([_][]const u8{ "macosx", "macos", "darwin" }) |name| {
+        if (std.mem.startsWith(u8, os, name))
+            return std.mem.indexOfNone(u8, os[name.len..], "0123456789.") == null;
+    }
+    return false;
+}
+
+fn isBitcode(ir: []const u8) bool {
+    return std.mem.startsWith(u8, ir, "BC\xc0\xde") or std.mem.startsWith(u8, ir, "\xde\xc0\x17\x0b");
+}
+
+/// Collects what LLVM reports. LLVM carries on after an error diagnostic and still produces an object, so
+/// `failed` has to be checked after every step that can report one.
+const Reporter = struct {
+    diagnostics: ?*Diagnostics,
+    failed: bool = false,
+    out_of_memory: bool = false,
+
+    fn add(self: *Reporter, severity: Severity, message: []const u8) void {
+        if (severity == .@"error") self.failed = true;
+        const d = self.diagnostics orelse return;
+        d.add(severity, message) catch {
+            self.out_of_memory = true;
+        };
+    }
+
+    /// Takes ownership of an LLVM message.
+    fn take(self: *Reporter, message: [*c]u8) void {
+        if (message == null) return;
+        defer c.LLVMDisposeMessage(message);
+        self.add(.@"error", std.mem.span(message));
+    }
+
+    /// The error to return: running out of memory hides the message, so it wins.
+    fn fail(self: *const Reporter, err: CompileError) Error {
+        return if (self.out_of_memory) error.OutOfMemory else err;
+    }
+
+    fn check(self: *const Reporter, err: CompileError) Error!void {
+        if (self.failed or self.out_of_memory) return self.fail(err);
+    }
+
+    fn handle(info: c.LLVMDiagnosticInfoRef, context: ?*anyopaque) callconv(.c) void {
+        const self: *Reporter = @ptrCast(@alignCast(context.?));
+        const severity: Severity = switch (c.LLVMGetDiagInfoSeverity(info)) {
+            c.LLVMDSError => .@"error",
+            c.LLVMDSWarning => .warning,
+            else => return, // remarks and notes
+        };
+        const text = c.LLVMGetDiagInfoDescription(info);
+        defer c.LLVMDisposeMessage(text);
+        self.add(severity, std.mem.span(text));
+    }
+};
+
+fn runPasses(module: c.LLVMModuleRef, machine: c.LLVMTargetMachineRef, passes: [*:0]const u8, reporter: *Reporter) Error!void {
+    const options = c.LLVMCreatePassBuilderOptions();
+    defer c.LLVMDisposePassBuilderOptions(options);
+    if (c.LLVMRunPasses(module, passes, machine, options)) |err| {
+        const text = c.LLVMGetErrorMessage(err); // consumes the error
+        defer c.LLVMDisposeErrorMessage(text);
+        reporter.add(.@"error", std.mem.span(text));
+    }
+    try reporter.check(error.OptimizationFailed);
+}
+
+/// Makes static constructors run in the order the module declares.
+///
+/// A target machine from the C API has `TargetOptions.UseInitArray` off, and nothing in the C API can set it.
+/// The object emitter then sorts `llvm.global_ctors` by priority and writes it backwards, which is right for
+/// `.ctors` sections and wrong for Mach-O. So the list is written here sorted, backwards and with one priority,
+/// and the emitter turns it round. Mach-O has a single constructor section, so the priority is only an order.
+///
+/// Destructors become constructors that call `__cxa_atexit`. The code generator would do that after this
+/// function and append them to the list, so it is done first.
+fn orderConstructors(allocator: std.mem.Allocator, module: c.LLVMModuleRef, machine: c.LLVMTargetMachineRef, reporter: *Reporter) Error!void {
+    if (c.LLVMGetNamedGlobal(module, "llvm.global_dtors") != null)
+        try runPasses(module, machine, "lower-global-dtors", reporter);
+    const global = c.LLVMGetNamedGlobal(module, "llvm.global_ctors") orelse return;
+    const init = c.LLVMGetInitializer(global) orelse return;
+    if (c.LLVMIsAConstantArray(init) == null) return; // empty
+    const count: usize = @intCast(c.LLVMGetNumOperands(init));
+    if (count < 2) return;
+
+    const Entry = struct {
+        priority: u64,
+        value: c.LLVMValueRef,
+        fn before(_: void, a: @This(), b: @This()) bool {
+            return a.priority < b.priority;
+        }
+    };
+    const entries = try allocator.alloc(Entry, count);
+    defer allocator.free(entries);
+    var used: usize = 0;
+    for (0..count) |i| {
+        const value = c.LLVMGetOperand(init, @intCast(i));
+        if (c.LLVMIsNull(c.LLVMGetAggregateElement(value, 1)) != 0) break; // a null function ends the list
+        const priority = c.LLVMGetAggregateElement(value, 0);
+        if (c.LLVMIsAConstantInt(priority) == null) return error.InvalidModule;
+        entries[used] = .{ .priority = @min(c.LLVMConstIntGetZExtValue(priority), 65535), .value = value };
+        used += 1;
+    }
+    std.sort.insertion(Entry, entries[0..used], {}, Entry.before); // stable
+
+    const element = c.LLVMGetElementType(c.LLVMGlobalGetValueType(global));
+    const values = try allocator.alloc(c.LLVMValueRef, count);
+    defer allocator.free(values);
+    for (values[used..], used..) |*value, i| value.* = c.LLVMGetOperand(init, @intCast(i)); // the terminator
+    for (entries[0..used], 0..) |entry, i| {
+        const priority = c.LLVMGetAggregateElement(entry.value, 0);
+        var fields = [_]c.LLVMValueRef{
+            c.LLVMConstInt(c.LLVMTypeOf(priority), 65535, 0),
+            c.LLVMGetAggregateElement(entry.value, 1),
+            c.LLVMGetAggregateElement(entry.value, 2),
+        };
+        values[used - 1 - i] = c.LLVMConstNamedStruct(element, &fields, fields.len);
+    }
+    c.LLVMSetInitializer(global, c.LLVMConstArray2(element, values.ptr, count));
+}
+
+/// Compiles textual IR or bitcode for arm64 macOS to a Mach-O object. Owns the returned bytes.
+/// No process spawning, fallback, or frontend. Messages go to `diagnostics` when it is given.
+///
+/// Safe to call from several threads: every call has its own LLVM context. A condition that LLVM treats as
+/// fatal, such as an instruction it cannot select, still ends the process.
+pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, mode: Mode, diagnostics: ?*Diagnostics) Error![]u8 {
+    var reporter: Reporter = .{ .diagnostics = diagnostics };
     const ctx = c.LLVMContextCreate();
     defer c.LLVMContextDispose(ctx);
-    const input = c.LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.ptr, ir.len, "zllvm-input");
+    c.LLVMContextSetDiagnosticHandler(ctx, Reporter.handle, &reporter);
+
+    // On one line with the source, so that line numbers in messages stay right. A layout that the module
+    // declares itself comes later and wins. Bitcode stores its alignments, so it needs no default.
+    const prefix = if (isBitcode(ir)) "" else "target datalayout = \"" ++ native_layout ++ "\" ";
+    const source = try allocator.allocSentinel(u8, prefix.len + ir.len, 0);
+    defer allocator.free(source);
+    @memcpy(source[0..prefix.len], prefix);
+    @memcpy(source[prefix.len..], ir);
+    const input = c.LLVMCreateMemoryBufferWithMemoryRange(source.ptr, source.len, "zllvm-input", 1);
     defer c.LLVMDisposeMemoryBuffer(input);
+
     var module: c.LLVMModuleRef = null;
     var msg: [*c]u8 = null;
     // LLVMParseIRInContext2 does not consume the buffer (unlike the old API).
     if (c.LLVMParseIRInContext2(ctx, input, &module, &msg) != 0) {
-        if (msg != null) c.LLVMDisposeMessage(msg);
-        return error.InvalidIr;
+        reporter.take(msg);
+        return reporter.fail(error.InvalidIr);
     }
     defer c.LLVMDisposeModule(module);
+    try reporter.check(error.InvalidIr);
     msg = null;
-    const invalid = c.LLVMVerifyModule(module, c.LLVMReturnStatusAction, &msg) != 0;
-    if (msg != null) c.LLVMDisposeMessage(msg);
-    if (invalid) return error.InvalidModule;
+    if (c.LLVMVerifyModule(module, c.LLVMReturnStatusAction, &msg) != 0) {
+        reporter.take(msg);
+        return reporter.fail(error.InvalidModule);
+    }
+    c.LLVMDisposeMessage(msg); // set, and empty, for a valid module as well
 
-    const triple = c.LLVMGetDefaultTargetTriple();
-    defer c.LLVMDisposeMessage(triple);
-    const declared = std.mem.span(c.LLVMGetTarget(module));
-    if (declared.len != 0 and !std.mem.eql(u8, declared, std.mem.span(triple)))
-        return error.UnsupportedTarget;
+    const default_triple = c.LLVMGetDefaultTargetTriple();
+    defer c.LLVMDisposeMessage(default_triple);
+    const declared = c.LLVMGetTarget(module);
+    const triple = if (declared[0] == 0) default_triple else declared;
+    if (!isSupportedTriple(std.mem.span(triple))) {
+        reporter.add(.@"error", "unsupported target triple; only arm64 macOS is supported");
+        return reporter.fail(error.UnsupportedTarget);
+    }
     try initializeNative();
     var target: c.LLVMTargetRef = null;
     msg = null;
     if (c.LLVMGetTargetFromTriple(triple, &target, &msg) != 0) {
-        if (msg != null) c.LLVMDisposeMessage(msg);
-        return error.UnsupportedTarget;
+        reporter.take(msg);
+        return reporter.fail(error.UnsupportedTarget);
     }
     const level: c.LLVMCodeGenOptLevel = switch (mode) {
         .debug => c.LLVMCodeGenLevelNone,
@@ -68,27 +250,27 @@ pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, mode: Mode) (Com
     defer c.LLVMDisposeTargetData(layout);
     const layout_str = c.LLVMCopyStringRepOfTargetData(layout);
     defer c.LLVMDisposeMessage(layout_str);
-    const declared_layout = std.mem.span(c.LLVMGetDataLayoutStr(module));
-    if (declared_layout.len != 0 and !std.mem.eql(u8, declared_layout, std.mem.span(layout_str)))
-        return error.IncompatibleDataLayout;
-    c.LLVMSetTarget(module, triple);
+    const module_layout = std.mem.span(c.LLVMGetDataLayoutStr(module));
+    if (module_layout.len != 0 and !std.mem.eql(u8, module_layout, std.mem.span(layout_str))) {
+        reporter.add(.@"error", "the module's data layout is not that of arm64 macOS");
+        return reporter.fail(error.IncompatibleDataLayout);
+    }
+    if (declared[0] == 0) c.LLVMSetTarget(module, triple);
     c.LLVMSetModuleDataLayout(module, layout);
 
-    if (mode == .release) {
-        const options = c.LLVMCreatePassBuilderOptions();
-        defer c.LLVMDisposePassBuilderOptions(options);
-        if (c.LLVMRunPasses(module, "default<O3>", machine, options)) |err| {
-            c.LLVMConsumeError(err);
-            return error.OptimizationFailed;
-        }
-    }
+    if (mode == .release) try runPasses(module, machine, "default<O3>", &reporter);
+    try orderConstructors(allocator, module, machine, &reporter);
+
     var output: c.LLVMMemoryBufferRef = null;
     msg = null;
-    if (c.LLVMTargetMachineEmitToMemoryBuffer(machine, module, c.LLVMObjectFile, &msg, &output) != 0) {
-        if (msg != null) c.LLVMDisposeMessage(msg);
-        return error.ObjectEmissionFailed;
+    const emit_failed = c.LLVMTargetMachineEmitToMemoryBuffer(machine, module, c.LLVMObjectFile, &msg, &output) != 0;
+    // LLVM returns a buffer in the failure case too.
+    defer if (output != null) c.LLVMDisposeMemoryBuffer(output);
+    if (emit_failed) {
+        reporter.take(msg);
+        return reporter.fail(error.ObjectEmissionFailed);
     }
-    defer c.LLVMDisposeMemoryBuffer(output);
+    try reporter.check(error.ObjectEmissionFailed);
     return allocator.dupe(u8, c.LLVMGetBufferStart(output)[0..c.LLVMGetBufferSize(output)]);
 }
 
@@ -106,13 +288,13 @@ test "linked LLVM version matches the pinned toolchain" {
 
 test "invalid IR fails before target setup" {
     const before = native_state.load(.acquire);
-    try std.testing.expectError(error.InvalidIr, emitObject(std.testing.allocator, "not IR", .debug));
+    try std.testing.expectError(error.InvalidIr, emitObject(std.testing.allocator, "not IR", .debug, null));
     try std.testing.expectEqual(before, native_state.load(.acquire));
 }
 
 test "debug and release produce Mach-O arm64 objects" {
     for ([_]Mode{ .debug, .release }) |mode| {
-        const obj = try emitObject(std.testing.allocator, sample, mode);
+        const obj = try emitObject(std.testing.allocator, sample, mode, null);
         defer std.testing.allocator.free(obj);
         try std.testing.expect(obj.len >= 32);
         try std.testing.expectEqualSlices(u8, &.{ 0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1 }, obj[0..8]);
@@ -120,46 +302,175 @@ test "debug and release produce Mach-O arm64 objects" {
 }
 
 test "non-native target is not silently replaced" {
-    try std.testing.expectError(error.UnsupportedTarget, emitObject(std.testing.allocator, "target triple = \"x86_64-unknown-linux-gnu\"\n" ++ sample, .debug));
+    try std.testing.expectError(error.UnsupportedTarget, emitObject(std.testing.allocator, "target triple = \"x86_64-unknown-linux-gnu\"\n" ++ sample, .debug, null));
 }
 
 test "nonmatching layout is rejected" {
-    try std.testing.expectError(error.IncompatibleDataLayout, emitObject(std.testing.allocator, "target datalayout = \"e-p:32:32\"\n" ++ sample, .release));
+    try std.testing.expectError(error.IncompatibleDataLayout, emitObject(std.testing.allocator, "target datalayout = \"e-p:32:32\"\n" ++ sample, .release, null));
 }
 
 test "same input and mode produce identical object bytes" {
-    const a = try emitObject(std.testing.allocator, sample, .release);
+    const a = try emitObject(std.testing.allocator, sample, .release, null);
     defer std.testing.allocator.free(a);
-    const b = try emitObject(std.testing.allocator, sample, .release);
+    const b = try emitObject(std.testing.allocator, sample, .release, null);
     defer std.testing.allocator.free(b);
     try std.testing.expectEqualSlices(u8, a, b);
 }
 
-test "both objects link and run on the native platform" {
+/// Links the object of `ir` and checks the exit code of the program.
+fn expectExit(ir: []const u8, mode: Mode, expected: u8) !void {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    for ([_]Mode{ .debug, .release }) |mode| {
-        const obj = try emitObject(allocator, sample, mode);
-        defer allocator.free(obj);
-        try tmp.dir.writeFile(io, .{ .sub_path = "fixture.o", .data = obj });
-        const link = try std.process.run(allocator, io, .{
-            .argv = &.{ "/usr/bin/xcrun", "clang", "fixture.o", "-o", "fixture" },
-            .cwd = .{ .dir = tmp.dir },
-        });
-        defer allocator.free(link.stdout);
-        defer allocator.free(link.stderr);
-        if (link.term != .exited or link.term.exited != 0) {
-            std.debug.print("link failed: {s}\n", .{link.stderr});
-            return error.LinkFailed;
-        }
-        const run = try std.process.run(allocator, io, .{
-            .argv = &.{"./fixture"},
-            .cwd = .{ .dir = tmp.dir },
-        });
-        defer allocator.free(run.stdout);
-        defer allocator.free(run.stderr);
-        try std.testing.expect(run.term == .exited and run.term.exited == 42);
+    const obj = try emitObject(allocator, ir, mode, null);
+    defer allocator.free(obj);
+    try tmp.dir.writeFile(io, .{ .sub_path = "fixture.o", .data = obj });
+    const link = try std.process.run(allocator, io, .{
+        .argv = &.{ "/usr/bin/xcrun", "clang", "fixture.o", "-o", "fixture" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    defer allocator.free(link.stdout);
+    defer allocator.free(link.stderr);
+    if (link.term != .exited or link.term.exited != 0) {
+        std.debug.print("link failed: {s}\n", .{link.stderr});
+        return error.LinkFailed;
     }
+    const run = try std.process.run(allocator, io, .{ .argv = &.{"./fixture"}, .cwd = .{ .dir = tmp.dir } });
+    defer allocator.free(run.stdout);
+    defer allocator.free(run.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = expected }, run.term);
+}
+
+test "both objects link and run on the native platform" {
+    for ([_]Mode{ .debug, .release }) |mode| try expectExit(sample, mode, 42);
+}
+
+test "an error diagnostic of the code generator fails the compile" {
+    const ir =
+        \\define void @f(i32 %x) {
+        \\  call void asm sideeffect "nop", "{nosuchreg}"(i32 %x)
+        \\  ret void
+        \\}
+    ;
+    for ([_]Mode{ .debug, .release }) |mode| {
+        var diagnostics: Diagnostics = .init(std.testing.allocator);
+        defer diagnostics.deinit();
+        try std.testing.expectError(error.ObjectEmissionFailed, emitObject(std.testing.allocator, ir, mode, &diagnostics));
+        try std.testing.expectEqual(1, diagnostics.list.items.len);
+        try std.testing.expectEqual(Severity.@"error", diagnostics.list.items[0].severity);
+        try std.testing.expect(std.mem.indexOf(u8, diagnostics.list.items[0].message, "nosuchreg") != null);
+    }
+}
+
+test "inline assembly is assembled, and its errors are reported" {
+    const good = "module asm \"_g: ret\"\ndefine void @f() {\n call void asm sideeffect \"nop\", \"\"()\n ret void\n}";
+    const obj = try emitObject(std.testing.allocator, good, .debug, null);
+    std.testing.allocator.free(obj);
+    const bad = "define void @f() {\n call void asm sideeffect \"bogus x0\", \"\"()\n ret void\n}";
+    var diagnostics: Diagnostics = .init(std.testing.allocator);
+    defer diagnostics.deinit();
+    try std.testing.expectError(error.ObjectEmissionFailed, emitObject(std.testing.allocator, bad, .debug, &diagnostics));
+    try std.testing.expect(diagnostics.list.items.len > 0);
+}
+
+test "messages name the line of the input" {
+    var diagnostics: Diagnostics = .init(std.testing.allocator);
+    defer diagnostics.deinit();
+    try std.testing.expectError(error.InvalidIr, emitObject(std.testing.allocator, "\ndefine i32 @f() {\n ret i32 %x\n}", .debug, &diagnostics));
+    try std.testing.expect(std.mem.indexOf(u8, diagnostics.list.items[0].message, ":3:") != null);
+    try std.testing.expect(std.mem.indexOf(u8, diagnostics.list.items[0].message, "%x") != null);
+}
+
+test "a parsed module that breaks the IR rules is rejected" {
+    const ir = "define i32 @f(i1 %c) {\n br i1 %c, label %a, label %b\na:\n %x = add i32 1, 2\n br label %b\nb:\n ret i32 %x\n}";
+    var diagnostics: Diagnostics = .init(std.testing.allocator);
+    defer diagnostics.deinit();
+    try std.testing.expectError(error.InvalidModule, emitObject(std.testing.allocator, ir, .debug, &diagnostics));
+    try std.testing.expect(std.mem.indexOf(u8, diagnostics.list.items[0].message, "dominate") != null);
+}
+
+test "supported triples" {
+    for ([_][]const u8{ "arm64-apple-macosx27.0.0", "arm64-apple-darwin27.0.0", "aarch64-apple-macos", "arm64-apple-macosx" }) |t|
+        try std.testing.expect(isSupportedTriple(t));
+    for ([_][]const u8{ "", "arm64", "arm64e-apple-macosx", "arm64-apple-ios18.0", "arm64-apple-macosx14.0-macabi", "aarch64-linux-gnu", "x86_64-apple-macosx14.0", "arm64-apple-darwinish" }) |t|
+        try std.testing.expect(!isSupportedTriple(t));
+}
+
+test "the declared triple sets the minimum OS version" {
+    const obj = try emitObject(std.testing.allocator, "target triple = \"arm64-apple-macosx13.2.0\"\n" ++ sample, .debug, null);
+    defer std.testing.allocator.free(obj);
+    // LC_BUILD_VERSION, cmdsize 24, PLATFORM_MACOS, minos 13.2.0
+    const command = std.mem.asBytes(&[_]u32{ 0x32, 24, 1, (13 << 16) | (2 << 8) });
+    try std.testing.expect(std.mem.indexOf(u8, obj, command) != null);
+}
+
+test "omitting the layout does not change the code" {
+    // Without a layout the parser would give these accesses 4-byte alignment.
+    const body = "define double @f(ptr %p) {\n %a = alloca i128\n store i128 1, ptr %a\n %v = load double, ptr %p\n ret double %v\n}";
+    for ([_]Mode{ .debug, .release }) |mode| {
+        const with = try emitObject(std.testing.allocator, "target datalayout = \"" ++ native_layout ++ "\"\n" ++ body, mode, null);
+        defer std.testing.allocator.free(with);
+        const without = try emitObject(std.testing.allocator, body, mode, null);
+        defer std.testing.allocator.free(without);
+        try std.testing.expectEqualSlices(u8, with, without);
+    }
+}
+
+test "concurrent compiles give the bytes of a single one" {
+    const expected = try emitObject(std.testing.allocator, sample, .release, null);
+    defer std.testing.allocator.free(expected);
+    const Worker = struct {
+        fn run(want: []const u8, ok: *std.atomic.Value(u32)) void {
+            for (0..4) |_| {
+                const got = emitObject(std.heap.c_allocator, sample, .release, null) catch return;
+                defer std.heap.c_allocator.free(got);
+                if (!std.mem.eql(u8, want, got)) return;
+            }
+            _ = ok.fetchAdd(1, .monotonic);
+        }
+    };
+    var ok: std.atomic.Value(u32) = .init(0);
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*t| t.* = try std.Thread.spawn(.{}, Worker.run, .{ expected, &ok });
+    for (threads) |t| t.join();
+    try std.testing.expectEqual(4, ok.load(.monotonic));
+}
+
+/// Each step of the program appends its digit to @s; the exit code shows the order.
+fn constructorProgram(comptime lists: []const u8) []const u8 {
+    comptime var functions: []const u8 = "";
+    inline for (1..4) |digit| functions = functions ++ std.fmt.comptimePrint(
+        \\
+        \\define internal void @f{0d}() {{
+        \\  %v = load i32, ptr @s
+        \\  %m = mul i32 %v, 5
+        \\  %n = add i32 %m, {0d}
+        \\  store i32 %n, ptr @s
+        \\  ret void
+        \\}}
+    , .{digit});
+    return "@s = global i32 0\n" ++ lists ++ functions;
+}
+
+test "constructors run in priority order, then in the order of the module" {
+    const program = comptime constructorProgram(
+        \\@llvm.global_ctors = appending global [4 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @f2, ptr null }, { i32, ptr, ptr } { i32 65535, ptr @f3, ptr null }, { i32, ptr, ptr } { i32 101, ptr @f1, ptr null }, { i32, ptr, ptr } { i32 65535, ptr null, ptr null }]
+    ) ++ "\ndefine i32 @main() {\n %v = load volatile i32, ptr @s\n ret i32 %v\n}";
+    for ([_]Mode{ .debug, .release }) |mode| try expectExit(program, mode, 1 * 25 + 2 * 5 + 3);
+}
+
+test "destructors run after main, in reverse priority order" {
+    // f3 has the default priority, so it runs first; @last has priority 1 and ends the process with the result.
+    const program = comptime constructorProgram(
+        \\@llvm.global_dtors = appending global [3 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 1, ptr @last, ptr null }, { i32, ptr, ptr } { i32 65535, ptr @f3, ptr null }, { i32, ptr, ptr } { i32 200, ptr @f1, ptr null }]
+        \\@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @f2, ptr null }]
+        \\declare void @_exit(i32)
+        \\define internal void @last() {
+        \\  %v = load i32, ptr @s
+        \\  call void @_exit(i32 %v)
+        \\  ret void
+        \\}
+    ) ++ "\ndefine i32 @main() {\n ret i32 0\n}";
+    for ([_]Mode{ .debug, .release }) |mode| try expectExit(program, mode, 2 * 25 + 3 * 5 + 1);
 }

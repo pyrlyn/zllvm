@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
     const version = std.mem.trim(u8, b.run(&.{ config, "--version" }), " \r\n\t");
     if (!std.mem.eql(u8, version, "23.1.8")) @panic("Expected pinned LLVM 23.1.8");
     const include = std.mem.trim(u8, b.run(&.{ config, "--includedir" }), " \r\n\t");
-    const libs = b.run(&.{ config, "--link-static", "--libfiles", "core", "irreader", "nativecodegen", "passes" });
+    const libs = b.run(&.{ config, "--link-static", "--libfiles", "core", "irreader", "aarch64", "passes" });
     const libdir = std.mem.trim(u8, b.run(&.{ config, "--libdir" }), " \r\n\t");
     const translated = b.addTranslateC(.{
         .root_source_file = b.path("src/llvm_api.h"),
