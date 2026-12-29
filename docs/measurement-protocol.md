@@ -39,6 +39,39 @@ A/B instrument for backend changes and not the absolute backend cost of a compil
 The phase breakdown gives the in-process cost: it subtracts the instruction counts of truncated runs of the same
 command (`-fsyntax-only`, `-emit-llvm-only -disable-llvm-passes`, `-emit-llvm-only`) from the full compile.
 
+## The Zig harness
+
+`mise run bench` (`tools/bench.zig`) measures ZLLVM. It keeps the sampling, statistics and raw format of `tools/zbench.py`,
+which stays for clang and as an independent check.
+
+| Suite | What one sample is |
+|---|---|
+| `startup` | an empty module from bitcode to object |
+| `compile` | every module of a corpus program, from bitcode to object, one process each |
+| `stages` | the same, split into read, parse, verify, target, optimize, emit, cleanup, write and `process` (launch, dynamic linking, exit) |
+| `link`, `run` | the linker process; one run of a kernel at benchmark size |
+| `tu` | four large C++ files of the LLVM tree; not in the default suites |
+
+The reference has to do the same work in one process, so it is `llc -O0 -disable-verify` for debug and
+`clang -cc1 -O3 -disable-llvm-verifier -x ir` for release. Both write ZLLVM's exact bytes. ZLLVM verifies its input and the
+references do not. The report gives object, text and linked sizes separately and says how many objects are identical.
+
+```sh
+mise run bench                                                   # against the pinned LLVM
+mise run bench -- --base <earlier zllvm> --suite startup,compile # against an earlier build, with a control
+mise run bench -- --suite tu --rounds 3
+```
+
+`--base` adds a control by itself: the earlier build, signed again (see "Controls").
+
+Agreement with the older harness, `llc` on 21 debug programs, 10 rounds each
+(`bench/results/20261229T130833-equivalence`, `…130939-equivalence-zbench`): median instructions differ by at most 0.40%
+and peak memory by at most 2.3%. Rendering the same raw samples with `zbench.py report` gives the same verdict for 63 of 63
+paired differences, with medians within 0.01 points.
+
+With few rounds the interval says little: at three rounds it is the smallest to the largest difference, which misses zero by
+chance in one of four cases. Repeat a doubtful case with more rounds before calling it an effect.
+
 ## Cold and warm
 
 - **Process-cold, page-cache-warm** is what the harness reports: every sample is a fresh process, outputs are deleted

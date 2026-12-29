@@ -9,6 +9,34 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-29 — Zig slice reviewed, harness and first baseline
+
+- [Review of PR 8](review/2026-12-29-zig-first-review.md): seven defects fixed, one of them a miscompile. Objects are equal
+  to LLVM's on the corpus and on its AArch64 tests, with five explained exceptions.
+- mise pins the tools and has a task for everything ([[toolchain-pin]]). The Zig harness agrees with the older one
+  ([[measurement-protocol]]).
+- First baseline of ZLLVM against LLVM 23.1.8, the newest stable release on this date, at commit `7585f60`. The host was
+  busy, so instructions and peak memory are the evidence and wall time is only an indication. Ratios are ZLLVM / LLVM,
+  geometric mean over the cases, lower is better:
+
+| Case | Wall | Instructions | Peak memory | Goal (cold compile) |
+|---|--:|--:|--:|--:|
+| empty module, debug | 2.19 | 2.50 | 3.48 | 0.50 |
+| empty module, release | 1.21 | 1.14 | 2.87 | |
+| 21 programs, debug | 1.71 | 1.82 | 1.85 | 0.50 |
+| 21 programs, release | 1.07 | 1.05 | 1.32 | |
+
+- Release code is byte-identical to LLVM's, so its speed and its size are at 1.00 of the baseline. The goals of 0.50 are
+  untouched.
+- Next: launch. 128.6 M of the 133 M instructions of an empty debug compile are spent before `main` and at exit; everything
+  ZLLVM does takes 5 M. After that, code generation (`emit`) and parsing are the largest debug stages.
+- Evidence: `bench/results/20261229T131058-z1-baseline-compile`, `…131211-z1-baseline-run`.
+
+```sh
+mise run ci
+mise run bench -- --suite startup,compile,stages --rounds 7
+```
+
 ## 2026-12-29 — Zig-first direction
 
 Owner requires Zig implementation and Zig tests wherever possible. See [[zig-architecture]] and Z0 in [[ROADMAP]]. Existing commits are already in main; the uncommitted lazy Clang builtins experiment is separate, frontend-specific, and not safe to merge wholesale. Its measured regression in the alternative needs owner approval if ever proposed. Preserve prior control data and the C++ experiments; investigate equivalent lazy initialization in the Zig path based on fresh measurements.

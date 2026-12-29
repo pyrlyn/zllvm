@@ -12,9 +12,9 @@ See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the exe
 
 - [x] Pin Zig and exact LLVM C API libraries; use the existing arm64 LLVM build without a heavy rebuild.
 - [x] In-process IR parse, verification, native object emission: debug skips IR optimization; release uses LLVM's optimizing pipeline.
-- [x] Initial Zig unit and integration tests, invalid-input rejection, native link/run differential smoke, target/data-layout checks (7/7). Broader ABI/debug coverage and structured diagnostics remain in [[zig-implementation-plan]].
-- [ ] Compare baseline and Zig paths using identical inputs, flags and machine code quality. Reapply useful lazy initialization strategies in Zig only where the evidence identifies a corresponding cost. Do not accept any confirmed regression without asking the owner.
-- [ ] Migrate benchmark orchestration progressively to Zig, preserving existing Python and native LLVM tests as external reference oracles until parity is proven.
+- [x] Initial Zig unit and integration tests, invalid-input rejection, native link/run differential smoke, target/data-layout checks. Reviewed, seven defects fixed, structured diagnostics added, and compared with LLVM on its own AArch64 tests → [review](docs/review/2026-12-29-zig-first-review.md). Debugger stepping remains in [[zig-implementation-plan]].
+- [x] Compare baseline and Zig paths using identical inputs, flags and machine code quality → first baseline in [[next-steps]]. Reapply useful lazy initialization strategies in Zig only where the evidence identifies a corresponding cost. Do not accept any confirmed regression without asking the owner.
+- [x] Migrate benchmark orchestration progressively to Zig → `tools/bench.zig`, [[measurement-protocol]]; preserving existing Python and native LLVM tests as external reference oracles until parity is proven.
 - **Exit:** a reproducible Zig-native compiler slice and validated correctness/performance baseline; then continue the original goals.
 
 
