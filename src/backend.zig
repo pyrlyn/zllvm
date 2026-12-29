@@ -151,6 +151,8 @@ const Reporter = struct {
 /// unusual counts as not verified.
 fn parserVerified(module: c.LLVMModuleRef, reporter: *const Reporter) bool {
     if (reporter.reported) return false;
+    // Reading the flags allocates in the context, so a module without debug info is ruled out first.
+    if (c.LLVMGetNamedMetadataNumOperands(module, "llvm.dbg.cu") == 0) return false;
     var buffer: [64]c.LLVMValueRef = undefined; // clang writes about five
     const count = c.LLVMGetNamedMetadataNumOperands(module, "llvm.module.flags");
     if (count > buffer.len) return false;
