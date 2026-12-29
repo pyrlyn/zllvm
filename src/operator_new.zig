@@ -11,10 +11,9 @@
 //! instead would cost 23 M instructions and 8 MB at every launch.
 //!
 //! Free lists belong to threads: a block goes to the thread that frees it, and the lists of a thread that ends are lost.
-//! Memory is not returned to the system before the process ends.
 const std = @import("std");
 
-const max_small = 256; // 512 gains little more, and release builds of large modules then need more memory
+const max_small = 128; // with 256, a release build of a large module needed 25% more memory
 const granule = 16; // the alignment that `operator new` has to give
 const class_count = max_small / granule;
 const run_size = 4096;
@@ -39,8 +38,9 @@ fn blockSize(class: usize) usize {
 }
 
 fn allocate(size: usize) ?*anyopaque {
-    if (size > max_small) return std.c.malloc(size);
-    const class = (@max(size, 1) - 1) / granule; // C++ wants a distinct pointer for size 0
+    const wanted = @max(size, 1); // C++ wants a distinct pointer for size 0
+    if (wanted > max_small) return std.c.malloc(wanted);
+    const class = (wanted - 1) / granule;
     const list = &free_lists[class];
     const block = list.* orelse return allocateFresh(class);
     list.* = block.next;
