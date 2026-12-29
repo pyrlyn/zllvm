@@ -63,6 +63,35 @@ directory (the unpatched candidate tree of [[integration-strategy]]) gave bit-id
 Because the baseline is neither LTO nor PGO built, its absolute compile times are slower than a distribution compiler
 such as Apple clang. Baseline and candidate must always be built with this same configuration.
 
+## Tools from mise
+
+`mise.toml` and `mise.lock` pin every tool that can be installed: Zig 0.17.1, CMake 3.31.12, Ninja 1.13.2 and Python
+3.14.11. CMake, Ninja and Python only build LLVM; Python also runs the older harness, which needs `os.waitid`, on macOS
+since 3.13. mise 2026.12.0 or later is required.
+
+```sh
+mise trust            # once per checkout: mise ignores a mise.toml that you have not trusted
+mise install
+mise run setup        # reports the platform, then fetches, verifies and if necessary builds LLVM
+mise run build        # zig-out/bin/zllvm
+mise run test
+mise run differential # objects and programs against the pinned opt and llc
+mise run bench        # see [[measurement-protocol]]
+mise run ci           # formatting, tests and the differential comparison
+```
+
+mise has no package of the exact LLVM release, so `toolchain/ensure-llvm.sh` builds the official source at the commit in
+`toolchain/llvm.pin`. An existing build is reused only if its `clang --version` names that commit.
+
+These cannot come from mise and have to be there: Apple Silicon macOS, and Xcode with its SDK and linker.
+`toolchain/platform.pin` holds the versions behind the recorded evidence, and `mise run platform` warns about others.
+
+Checked on 2026-12-29 with a fresh clone, empty mise directories and a bare environment: install (16 s), platform, LLVM
+verification, build, tests and formatting pass. LLVM was configured from scratch and `llvm-config` built with nothing but
+these tools (with Python 3.12.15, the pin at the time); the full LLVM build was not repeated.
+
+If `mise install --locked` names tools that are not in the lockfile, they come from your global mise configuration.
+
 ## Host and build toolchain
 
 | | |
@@ -72,7 +101,7 @@ such as Apple clang. Baseline and candidate must always be built with this same 
 | Xcode | 27.3 (27C47), SDK `MacOSX27.3.sdk` |
 | Host compiler | Apple clang 21.0.0 (clang-2100.5.3.3) |
 | System linker | ld-27200 |
-| Build tools | CMake 3.31.12, Ninja 1.13.2, Python 3.14.7 |
+| Build tools | CMake 3.31.12, Ninja 1.13.2, Python 3.14.7 (LLVM build of 2026-12-26, before mise) |
 
 ## Auxiliary toolchains
 
