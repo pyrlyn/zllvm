@@ -603,25 +603,26 @@ const Outcome = struct {
             }
         };
 
-        var group: []const u8 = "";
-        for (o.cases) |case| {
-            if (case.stages != null) continue;
-            const g = std.mem.sliceTo(case.name, '/');
-            if (!std.mem.eql(u8, g, group)) {
-                group = g;
-                try w.print("\n## {s}\n\n| case | side | wall p50 | wall p95 | instr p50 | peak p50 | wall | instructions | peak memory |\n|---|---|--:|--:|--:|--:|---|---|---|\n", .{g});
-            }
-            for (sides, case.runs, 0..) |side, run, s| {
-                const samples = run.?.samples.items;
-                const wall = try o.column(samples, "wall");
-                try w.print("| {s} | {s} | {d:.2} | {d:.2} | {d:.2} | {d:.1} |", .{ case.name[g.len + 1 ..], side.name, measure.percentile(wall, 0.5), measure.percentile(wall, 0.95), measure.percentile(try o.column(samples, "instr"), 0.5), measure.percentile(try o.column(samples, "peak"), 0.5) });
-                inline for (compared) |metric| {
-                    if (s == 0) try w.writeAll(" |") else {
-                        const d = try measure.pairedDelta(ctx.arena, try o.column(case.runs[0].?.samples.items, metric[0]), try o.column(samples, metric[0]));
-                        try w.print(" {d:.2}% [{d:.2}, {d:.2}] {t} |", .{ d.median, d.low, d.high, d.verdict() });
-                    }
+        for ([_][]const u8{ "startup", "compile", "tu", "link", "run" }) |g| {
+            var header = false;
+            for (o.cases) |case| {
+                if (!std.mem.eql(u8, g, std.mem.sliceTo(case.name, '/'))) continue;
+                if (!header) {
+                    header = true;
+                    try w.print("\n## {s}\n\n| case | side | wall p50 | wall p95 | instr p50 | peak p50 | wall | instructions | peak memory |\n|---|---|--:|--:|--:|--:|---|---|---|\n", .{g});
                 }
-                try w.writeByte('\n');
+                for (sides, case.runs, 0..) |side, run, s| {
+                    const samples = run.?.samples.items;
+                    const wall = try o.column(samples, "wall");
+                    try w.print("| {s} | {s} | {d:.2} | {d:.2} | {d:.2} | {d:.1} |", .{ case.name[g.len + 1 ..], side.name, measure.percentile(wall, 0.5), measure.percentile(wall, 0.95), measure.percentile(try o.column(samples, "instr"), 0.5), measure.percentile(try o.column(samples, "peak"), 0.5) });
+                    inline for (compared) |metric| {
+                        if (s == 0) try w.writeAll(" |") else {
+                            const d = try measure.pairedDelta(ctx.arena, try o.column(case.runs[0].?.samples.items, metric[0]), try o.column(samples, metric[0]));
+                            try w.print(" {d:.2}% [{d:.2}, {d:.2}] {t} |", .{ d.median, d.low, d.high, d.verdict() });
+                        }
+                    }
+                    try w.writeByte('\n');
+                }
             }
         }
 
