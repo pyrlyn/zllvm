@@ -54,7 +54,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "zllvm", .module = api }},
         }) });
         const run_tool = b.addRunArtifact(tool);
-        run_tool.addArgs(&.{ "--llvm-bin", bindir, "--llvm-src", srcdir, "--zllvm" });
+        run_tool.addArgs(&.{ "--llvm-bin", bindir, "--llvm-src", srcdir, "--zig", b.graph.zig_exe, "--zllvm" });
         run_tool.addFileArg(exe);
         if (std.mem.eql(u8, entry[0], "bench")) {
             run_tool.addArg("--stages");

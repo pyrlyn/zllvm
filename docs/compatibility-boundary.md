@@ -16,6 +16,7 @@ is out of scope until tests exist. Anything not listed as tested is unsupported.
 | Area | In scope for the first claim | Tested by |
 |---|---|---|
 | Input | LLVM IR (bitcode or text) produced by the pinned clang 23.1.8 for `arm64-apple-darwin`, at `-O0 -g` and `-O2` | `llc-O0g`, `llc-O2` variants in `tools/smoke.py` |
+| Input from Zig | Bitcode written by the pinned Zig 0.17.1 for `aarch64-macos`, in Debug and ReleaseFast. Not its textual IR: Zig 0.17.1 prints `, , !prof` on some branches, which no LLVM parser accepts | `zig_lang`, `zig_collections`, `zig_parser` in `tools/differential.zig`: same bytes as LLVM, debug info verifies, programs run |
 | Output | Mach-O arm64 relocatable objects | every smoke variant links and runs |
 | Linkers | Apple ld (ld-27200) and `ld64.lld` 23.1.8, through the clang driver | default link and `lld-O2` variant |
 | C ABI | Darwin arm64 calling convention: register and stack arguments, small and large aggregates, homogeneous float aggregates, 128-bit integers, vectors, complex, varargs, struct returns, stack alignment, dynamic allocation, large frames | `abi`, including cross-compiler builds against Apple clang and Homebrew clang |
@@ -28,7 +29,7 @@ is out of scope until tests exist. Anything not listed as tested is unsupported.
 ## Not in scope yet
 
 No support is claimed for, and nothing may silently fall back on: other targets, operating systems or object formats;
-arm64e pointer authentication; `arm64_32`; LTO and bitcode from other frontends (Swift, Rust, Zig, Objective-C runtime
+arm64e pointer authentication; `arm64_32`; LTO and bitcode from other frontends (Swift, Rust, Objective-C runtime
 features); sanitizers, coverage and profile instrumentation; non-PIC or large code models; split DWARF and CodeView;
 non-trivial inline assembly; garbage-collection statepoints and patchpoints; stepping, breakpoint and
 variable-location behaviour under a debugger.

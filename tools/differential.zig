@@ -133,7 +133,7 @@ pub fn main(init: std.process.Init) !void {
         const stem = std.fs.path.basename(src);
         try inputs.append(arena, .{
             .name = try ctx.format("{s}/{s}", .{ p.name, stem }),
-            .path = try ctx.format("{s}/{s}.{s}.{t}.ll", .{ ctx.work, p.name, stem, mode }),
+            .path = try ctx.format("{s}/{s}.{s}.{t}.{s}", .{ ctx.work, p.name, stem, mode, if (p.isZig()) "bc" else "ll" }),
             .modes = if (mode == .debug) &.{.debug} else &.{.release},
         });
     };

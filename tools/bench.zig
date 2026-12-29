@@ -75,6 +75,7 @@ const Bench = struct {
         try args.appendSlice(b.ctx.arena, &.{ b.ld, "-dynamic", "-arch", "arm64", "-platform_version", "macos", "27.0.0", b.sdk_version, "-syslibroot", b.ctx.sdk, "-o", out });
         try args.appendSlice(b.ctx.arena, objects);
         if (p.isCxx()) try args.append(b.ctx.arena, "-lc++");
+        if (p.isZig()) try args.append(b.ctx.arena, b.ctx.zig_rt);
         try args.append(b.ctx.arena, "-lSystem");
         return b.argv(args.items);
     }

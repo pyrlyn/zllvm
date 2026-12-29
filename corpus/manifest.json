@@ -30,5 +30,10 @@
              "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_dispatch.c", "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_portable.c",
              "${LLVM_SRC}/llvm/lib/Support/BLAKE3/blake3_neon.c"],
      "flags": ["-I${LLVM_SRC}/llvm/include", "-I${LLVM_BUILD}/include"], "bench": 30}
+  ],
+  "zig": [
+    {"name": "zig_lang", "kind": "smoke", "src": ["zig/lang.zig"]},
+    {"name": "zig_collections", "kind": "kernel", "src": ["zig/collections.zig"], "bench": 30},
+    {"name": "zig_parser", "kind": "kernel", "src": ["zig/parser.zig"], "bench": 60}
   ]
 }

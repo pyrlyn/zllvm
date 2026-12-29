@@ -1,0 +1,10 @@
+errors error.Odd error.Big 4
+union 200 5 9
+packed c79d .{ .low = 4, .on = false, .middle = 3, .high = 9 }
+defer bded
+vector { 2.5, 5, 7.5, 10 } 25 { false, false, true, true }
+wide 227725057084212869424294 -43
+overflow .{ 44, 1 } 255 -128
+optional 1 null
+float 0.30000000000000004 8.22063524662433e-18 0.3333
+threads 32000 7
