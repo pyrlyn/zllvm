@@ -61,10 +61,11 @@ const Bench = struct {
             .zllvm => b.argv(&.{ side.path, @tagName(mode), in, out }),
             .llvm => switch (mode) {
                 .debug => b.argv(&.{ try b.ctx.tool("llc"), "-O0", "-disable-verify", "-filetype=obj", in, "-o", out }),
+                // The clang driver always passes the debugger on macOS. Without it `-cc1` writes less debug info.
                 .release => b.argv(&.{
-                    try b.ctx.tool("clang"), "-cc1",                   "-triple",   "arm64-apple-macosx27.0.0", "-O3", "-vectorize-loops",
-                    "-vectorize-slp",        "-disable-llvm-verifier", "-emit-obj", "-x",                       "ir",  in,
-                    "-o",                    out,
+                    try b.ctx.tool("clang"), "-cc1",             "-triple",        "arm64-apple-macosx27.0.0", "-O3",
+                    "-debugger-tuning=lldb", "-vectorize-loops", "-vectorize-slp", "-disable-llvm-verifier",   "-emit-obj",
+                    "-x",                    "ir",               in,               "-o",                       out,
                 }),
             },
         };
