@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="zllvm logo" width="96" height="96">
+  </picture>
+</p>
+
 # ZLLVM
 
 ZLLVM is an experimental high-performance compiler backend. Its mission is to achieve **the fastest possible cold start** and **the highest-quality optimized machine code**.
