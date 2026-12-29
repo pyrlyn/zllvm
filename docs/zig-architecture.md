@@ -10,7 +10,7 @@ The project owner requires ZLLVM's product logic and, where practical, tests to 
 
 ## Boundaries
 
-- `build.zig`: discover exact LLVM version via `llvm-config`; link the existing ARM64-only LLVM libraries. First supported host is Apple Silicon macOS.
+- `build.zig`: discover exact LLVM version via `llvm-config`; link the existing ARM64-only LLVM libraries, for the executables with Apple's linker ([[D1-launch-report]]). First supported host is Apple Silicon macOS.
 - `src/backend.zig`: own LLVM context/module and buffers, verify IR, reject unsupported targets/layouts, initialize only needed native target services, select debug or release pipeline, emit an object. Debug skips the optimizer; release invokes LLVM's default O3 pipeline and aggressive code generation. All project decisions belong in Zig.
 - `src/main.zig`: CLI, file IO and user-visible errors; no compiler subprocess in the core. Library entry point is `emitObject`. Object linking remains external initially; this is not a C/Swift/Zig source-language frontend.
 - Historical `patches/`, `corpus/`, `bench/results/`, `tools/` and pinned LLVM toolchain remain intact for reproducibility, differential testing and provenance. No C++ product code added. Upstream LLVM may require a minimal separately justified C ABI bridge if a needed API is unavailable; never represent that as new Zig algorithm logic.

@@ -9,6 +9,16 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-29 — D1: launch cost
+
+- [[D1-launch-report]]: ZLLVM is linked with Apple's linker and exports nothing. Debug compiles of the 21 programs take 55%
+  fewer instructions than before, and 0.81 of LLVM's. No confirmed regression, identical objects.
+- The goal of 0.50 for debug is not reached. What is left of an empty compile is 29 M instructions of launch and 5 M of work.
+- Next, by size for a typical small program in debug (`int_arith`, 84 M): `emit` 37 M, launch 29 M, parse 12 M, verify 3 M.
+  Profile `emit` and launch before choosing. For a gain that LLVM does not have, look at what upstream has done first.
+- Release code is still LLVM's own, byte for byte. The runtime and size goals need separate work (queue R in
+  [[zig-implementation-plan]]).
+
 ## 2026-12-29 — Zig slice reviewed, harness and first baseline
 
 - [Review of PR 8](review/2026-12-29-zig-first-review.md): seven defects fixed, one of them a miscompile. Objects are equal
