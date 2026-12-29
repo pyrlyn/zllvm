@@ -14,6 +14,7 @@ cmake -G Ninja -S "$ZLLVM_LLVM_SRC/llvm" -B "$ZLLVM_LLVM_BUILD" \
   -DCMAKE_C_COMPILER="$(xcrun -f clang)" \
   -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
   -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)" \
+  -DPython3_EXECUTABLE="$(command -v python3)" \
   -DLLVM_ENABLE_PROJECTS="clang;lld" \
   -DLLVM_TARGETS_TO_BUILD=AArch64 \
   -DLLVM_ENABLE_ASSERTIONS="${ZLLVM_ASSERTIONS:-OFF}" \

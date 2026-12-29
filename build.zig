@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
     const version = std.mem.trim(u8, b.run(&.{ config, "--version" }), " \r\n\t");
     if (!std.mem.eql(u8, version, "23.1.8")) @panic("Expected pinned LLVM 23.1.8");
     const include = std.mem.trim(u8, b.run(&.{ config, "--includedir" }), " \r\n\t");
-    const libs = b.run(&.{ config, "--link-static", "--libfiles", "core", "irreader", "nativecodegen", "passes" });
+    const libs = b.run(&.{ config, "--link-static", "--libfiles", "core", "irreader", "aarch64", "passes" });
     const libdir = std.mem.trim(u8, b.run(&.{ config, "--libdir" }), " \r\n\t");
     const translated = b.addTranslateC(.{
         .root_source_file = b.path("src/llvm_api.h"),
@@ -41,7 +41,42 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(exe);
+    const bindir = std.mem.trim(u8, b.run(&.{ config, "--bindir" }), " \r\n\t");
+    // In a build tree the include directory is <source>/llvm/include. Only the reference tools use the source.
+    const srcdir = b.pathJoin(&.{ include, "../.." });
+    for ([_][3][]const u8{
+        .{ "differential", "tools/differential.zig", "Compare objects and programs with the pinned opt and llc" },
+        .{ "bench", "tools/bench.zig", "Measure ZLLVM against LLVM or an earlier build" },
+    }) |entry| {
+        const tool = b.addExecutable(.{
+            .name = b.fmt("zllvm-{s}", .{entry[0]}),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(entry[1]),
+                .target = target,
+                .optimize = optimize,
+                .link_libc = true,
+                .imports = &.{.{ .name = "zllvm", .module = mod }},
+            }),
+        });
+        const run_tool = b.addRunArtifact(tool);
+        run_tool.addArgs(&.{ "--llvm-bin", bindir, "--llvm-src", srcdir, "--zllvm" });
+        run_tool.addArtifactArg(exe);
+        run_tool.addPassthruArgs();
+        run_tool.setCwd(b.path("."));
+        run_tool.has_side_effects = true;
+        b.step(entry[0], entry[2]).dependOn(&run_tool.step);
+    }
     const tests = b.addTest(.{ .root_module = mod });
-    const run = b.addRunArtifact(tests);
-    b.step("test", "Run Zig backend tests").dependOn(&run.step);
+    const test_step = b.step("test", "Run the Zig tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    for ([_][]const u8{ "tools/measure.zig", "tools/bench.zig" }) |file| {
+        const tool_tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "zllvm", .module = mod }},
+        }) });
+        test_step.dependOn(&b.addRunArtifact(tool_tests).step);
+    }
 }

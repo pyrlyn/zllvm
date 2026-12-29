@@ -14,21 +14,26 @@ The project owner requires ZLLVM's product logic and, where practical, tests to 
 - `src/backend.zig`: own LLVM context/module and buffers, verify IR, reject unsupported targets/layouts, initialize only needed native target services, select debug or release pipeline, emit an object. Debug skips the optimizer; release invokes LLVM's default O3 pipeline and aggressive code generation. All project decisions belong in Zig.
 - `src/main.zig`: CLI, file IO and user-visible errors; no compiler subprocess in the core. Library entry point is `emitObject`. Object linking remains external initially; this is not a C/Swift/Zig source-language frontend.
 - Historical `patches/`, `corpus/`, `bench/results/`, `tools/` and pinned LLVM toolchain remain intact for reproducibility, differential testing and provenance. No C++ product code added. Upstream LLVM may require a minimal separately justified C ABI bridge if a needed API is unavailable; never represent that as new Zig algorithm logic.
-- Inputs initially support textual LLVM IR with omitted or exact native target triple and compatible data layout. No broad LLVM compatibility, optimizations, debug info quality, or performance claim until measured. Generic CPU is deliberate; tune and compare target CPU in a later controlled experiment.
+- Inputs are LLVM IR as text or bitcode, for arm64 macOS: the triple is omitted or any `arm64-apple-macosx`/`darwin` form, and the data layout is omitted or the native one. No broad LLVM compatibility, optimizations, debug info quality, or performance claim until measured. Generic CPU is deliberate; tune and compare target CPU in a later controlled experiment.
 
 ## Build and test
 
 Pin: Zig 0.17.1, LLVM 23.1.8 (see [[toolchain-pin]]). Reuse the existing build rather than downloading or rebuilding it unnecessarily.
 
 ```sh
-LLVM_CONFIG="$HOME/.cache/zllvm/build/llvmorg-23.1.8-release/bin/llvm-config"
-zig build -Dllvm-config="$LLVM_CONFIG"
-zig build test -Dllvm-config="$LLVM_CONFIG"
+mise trust && mise install && mise run setup
+mise run build && mise run test
 zig-out/bin/zllvm debug input.ll debug.o
-zig-out/bin/zllvm release input.ll release.o
+zig-out/bin/zllvm release input.bc release.o
 ```
 
 See [the detailed implementation plan](zig-implementation-plan.md) and [agent prompt](agent-implementation-prompt.md). Output paths must not exist; the CLI refuses to overwrite files.
+
+## Verification after the review (2026-12-29)
+
+[The review](review/2026-12-29-zig-first-review.md) found seven defects, one of them a miscompile, and fixed them with
+tests. ZLLVM now writes the same bytes as LLVM's own tools for the corpus and for LLVM's AArch64 tests, apart from five
+explained differences. The section below describes the commit before that.
 
 ## Initial verification (2026-12-29)
 
