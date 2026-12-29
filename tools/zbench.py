@@ -341,7 +341,8 @@ def render(data):
               f"- Xcode: {meta['host']['xcode']}; SDK: `{meta['host']['sdk']}`; system linker: {meta['host']['linker']}",
               f"- Repository commit: `{meta['repo']['commit']}`" + (" (with uncommitted changes)" if meta["repo"]["dirty"] else ""),
               f"- LLVM pin: {meta['llvm_pin']['LLVM_TAG']} `{meta['llvm_pin']['LLVM_SHA']}`"]
-    lines += [f"- Toolchain `{n}`: {t['version']} at `{t['bin']}`; clang sha256 `{t['sha256']['clang'][:16]}`" for n, t in meta["toolchains"].items()]
+    lines += [f"- Toolchain `{n}`: {t['version']} at `{t['bin']}`; {tool} sha256 `{digest[:16]}`"
+              for n, t in meta["toolchains"].items() for tool, digest in list(t["sha256"].items())[:1]]
     chosen = "".join(f"; {what}: `{value if isinstance(value, str) else ', '.join(value)}`"
                      for what, value in (("programs", meta["protocol"].get("only")), ("cases matching", meta["protocol"].get("case"))) if value)
     lines += [f"- Protocol: {meta['protocol']['rounds']} measured rounds after 1 warm-up round; {meta['protocol']['condition']}; suites: {meta['protocol']['suites']}{chosen}",

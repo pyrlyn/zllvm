@@ -46,6 +46,7 @@ pub fn build(b: *std.Build) void {
     const srcdir = b.pathJoin(&.{ include, "../.." });
     for ([_][3][]const u8{
         .{ "differential", "tools/differential.zig", "Compare objects and programs with the pinned opt and llc" },
+        .{ "bench", "tools/bench.zig", "Measure ZLLVM against LLVM or an earlier build" },
     }) |entry| {
         const tool = b.addExecutable(.{
             .name = b.fmt("zllvm-{s}", .{entry[0]}),
@@ -54,6 +55,7 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .link_libc = true,
+                .imports = &.{.{ .name = "zllvm", .module = mod }},
             }),
         });
         const run_tool = b.addRunArtifact(tool);
@@ -65,6 +67,16 @@ pub fn build(b: *std.Build) void {
         b.step(entry[0], entry[2]).dependOn(&run_tool.step);
     }
     const tests = b.addTest(.{ .root_module = mod });
-    const run = b.addRunArtifact(tests);
-    b.step("test", "Run Zig backend tests").dependOn(&run.step);
+    const test_step = b.step("test", "Run the Zig tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    for ([_][]const u8{ "tools/measure.zig", "tools/bench.zig" }) |file| {
+        const tool_tests = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "zllvm", .module = mod }},
+        }) });
+        test_step.dependOn(&b.addRunArtifact(tool_tests).step);
+    }
 }

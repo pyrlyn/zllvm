@@ -10,7 +10,7 @@ zig = "0.17.1"
 # LLVM is built from source by toolchain/ (mise has no backend for the exact release); these three build it.
 cmake = "3.31.12"
 ninja = "1.13.2"
-python = "3.12.15"
+python = "3.14.11" # the older harness in tools/zbench.py needs os.waitid, new on macOS in 3.13
 
 [tasks.platform]
 description = "Report the platform prerequisites and warn when they differ from the recorded ones"
@@ -42,6 +42,11 @@ run = "zig fmt --check build.zig src tools"
 description = "Compare objects and programs with the pinned opt and llc (options after --)"
 depends = ["llvm"]
 run = "toolchain/zig-build.sh differential -Doptimize=ReleaseFast --"
+
+[tasks.bench]
+description = "Measure against LLVM, or with --base against an earlier zllvm (options after --)"
+depends = ["llvm"]
+run = "toolchain/zig-build.sh bench -Doptimize=ReleaseFast --"
 
 [tasks.ci]
 description = "Everything a change has to pass"
