@@ -9,6 +9,18 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-29 — D2: debug code generation
+
+- [[D2-emit-report]]: ZLLVM no longer verifies a module that LLVM's parser has just verified. Debug compiles take 3% fewer
+  instructions on the 21 programs and 6% on four LLVM source files, with identical objects.
+- `emit` itself is unchanged. It is 52 to 73% of a debug compile and spread over many passes, except `Localizer` on files with
+  very large basic blocks.
+- Debug stands at 0.79 of LLVM's instructions on the 21 programs. The goal of 0.50 is not reached.
+- Needs the owner: FastISel takes up to 60% off a debug compile, but `perm` then runs 34% more instructions and one file's
+  code grows 58%.
+- Next without a decision: allocation (about 8% of a C++ debug compile) and the cleanup just before exit (about 2%).
+- Open: a module with invalid IR and current debug info ends the process inside LLVM's parser instead of returning an error.
+
 ## 2026-12-29 — D1: launch cost
 
 - [[D1-launch-report]]: ZLLVM is linked with Apple's linker and exports nothing. Debug compiles of the 21 programs take 55%
