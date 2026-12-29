@@ -24,6 +24,7 @@ sees identical IR. Programs that run are checked against corpus/expect.
 import argparse
 import ctypes
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -39,7 +40,6 @@ import time
 
 import corpus
 
-LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 RUSAGE_INFO_V4 = 4
 # struct rusage_info_v4 (<sys/resource.h>): 16-byte uuid, then 64-bit fields; indices of the ones used.
 RI_FIELDS, RI_PEAK_FOOTPRINT, RI_INSTRUCTIONS, RI_CYCLES = 35, 28, 29, 30
@@ -57,16 +57,23 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout.strip()
 
 
+@functools.cache
+def libproc():
+    """macOS only; loaded on first use, so that the rest of this file can be tested anywhere."""
+    return ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+
+
 def measure(argv, out):
     """Run one process to completion; returns its resource usage and exit status."""
     actions = [(os.POSIX_SPAWN_OPEN, fd, f"{out}.{fd}", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644) for fd in (1, 2)]
     info = (ctypes.c_uint64 * (2 + RI_FIELDS))()
+    rusage = libproc().proc_pid_rusage
     start = time.perf_counter_ns()
     pid = os.posix_spawn(argv[0], argv, os.environ, file_actions=actions)
     os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)   # exited but not reaped: usage is still readable
     wall = time.perf_counter_ns() - start
     try:
-        if LIBPROC.proc_pid_rusage(pid, RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
+        if rusage(pid, RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
             raise OSError(ctypes.get_errno(), "proc_pid_rusage failed")
     finally:
         _, status, usage = os.wait4(pid, 0)
