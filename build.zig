@@ -67,7 +67,7 @@ pub fn build(b: *std.Build) void {
     }
     const test_step = b.step("test", "Run the Zig tests");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
-    for ([_][]const u8{ "tools/measure.zig", "tools/bench.zig" }) |file| {
+    for ([_][]const u8{ "src/operator_new.zig", "tools/measure.zig", "tools/bench.zig" }) |file| {
         const tool_tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(file),
             .target = target,
@@ -97,11 +97,18 @@ fn link(b: *std.Build, name: []const u8, root: []const u8, api: *std.Build.Modul
         .link_libc = true,
         .imports = &.{.{ .name = "zllvm", .module = api }},
     }) });
+    const operators = b.addObject(.{ .name = "operator_new", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/operator_new.zig"),
+        .target = target,
+        .optimize = api.optimize,
+        .link_libc = true,
+    }) });
     const run = b.addSystemCommand(&.{ "/usr/bin/xcrun", "--sdk", "macosx", "clang++", "-Wl,-dead_strip,-no_exported_symbols" });
     run.addArg(b.fmt("-mmacosx-version-min={f}", .{target.result.os.version_range.semver.min}));
     // The debug map names object files by absolute path, which would make the executable depend on its location.
     if (api.optimize.? != .debug) run.addArg("-Wl,-S");
     run.addFileArg(object.getEmittedBin());
+    run.addFileArg(operators.getEmittedBin());
     for (libs) |lib| run.addFileArg(lib);
     run.addArg("-o");
     return run.addOutputFileArg(name);
