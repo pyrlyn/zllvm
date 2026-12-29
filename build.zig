@@ -41,6 +41,29 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(exe);
+    const bindir = std.mem.trim(u8, b.run(&.{ config, "--bindir" }), " \r\n\t");
+    // In a build tree the include directory is <source>/llvm/include. Only the reference tools use the source.
+    const srcdir = b.pathJoin(&.{ include, "../.." });
+    for ([_][3][]const u8{
+        .{ "differential", "tools/differential.zig", "Compare objects and programs with the pinned opt and llc" },
+    }) |entry| {
+        const tool = b.addExecutable(.{
+            .name = b.fmt("zllvm-{s}", .{entry[0]}),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(entry[1]),
+                .target = target,
+                .optimize = optimize,
+                .link_libc = true,
+            }),
+        });
+        const run_tool = b.addRunArtifact(tool);
+        run_tool.addArgs(&.{ "--llvm-bin", bindir, "--llvm-src", srcdir, "--zllvm" });
+        run_tool.addArtifactArg(exe);
+        run_tool.addPassthruArgs();
+        run_tool.setCwd(b.path("."));
+        run_tool.has_side_effects = true;
+        b.step(entry[0], entry[2]).dependOn(&run_tool.step);
+    }
     const tests = b.addTest(.{ .root_module = mod });
     const run = b.addRunArtifact(tests);
     b.step("test", "Run Zig backend tests").dependOn(&run.step);
