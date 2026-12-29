@@ -9,6 +9,16 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-29 — D3: allocation
+
+- [[D3-allocation-report]]: blocks of up to 128 bytes come from free lists instead of `malloc`. Debug compiles take 2.3% fewer
+  instructions on the 21 programs and 3.9% on four LLVM source files, release 3.7% and 5.5%, with identical objects.
+- A limit of 256 bytes gains more but needed 25% more memory for a release compile of `Verifier.cpp`. The 21 programs did not
+  show it: run `--suite tu` for every change to memory use.
+- Debug stands at 0.77 of LLVM's instructions on the 21 programs. The goal of 0.50 is not reached.
+- Next without a decision: the cleanup just before exit (about 2%).
+- Still needs the owner: FastISel, see the D2 entry.
+
 ## 2026-12-29 — D2: debug code generation
 
 - [[D2-emit-report]]: ZLLVM no longer verifies a module that LLVM's parser has just verified. Debug compiles take 3% fewer
