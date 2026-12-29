@@ -6,7 +6,17 @@ tags: [zllvm, compiler, roadmap, performance]
 
 # ZLLVM Roadmap
 
-See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the execution loop. This is an evidence-driven roadmap, not a commitment to rewrite LLVM wholesale.
+See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the execution loop. The owner's Zig-first decision supersedes the earlier patch-only strategy; M0 data and upstream patch evidence are retained, but must not be reported as Zig performance. See [[zig-architecture]] and [[zig-implementation-plan]]; handoff: [[agent-implementation-prompt]].
+
+## Z0 — Zig-first vertical slice (current)
+
+- [x] Pin Zig and exact LLVM C API libraries; use the existing arm64 LLVM build without a heavy rebuild.
+- [x] In-process IR parse, verification, native object emission: debug skips IR optimization; release uses LLVM's optimizing pipeline.
+- [x] Initial Zig unit and integration tests, invalid-input rejection, native link/run differential smoke, target/data-layout checks (7/7). Broader ABI/debug coverage and structured diagnostics remain in [[zig-implementation-plan]].
+- [ ] Compare baseline and Zig paths using identical inputs, flags and machine code quality. Reapply useful lazy initialization strategies in Zig only where the evidence identifies a corresponding cost. Do not accept any confirmed regression without asking the owner.
+- [ ] Migrate benchmark orchestration progressively to Zig, preserving existing Python and native LLVM tests as external reference oracles until parity is proven.
+- **Exit:** a reproducible Zig-native compiler slice and validated correctness/performance baseline; then continue the original goals.
+
 
 ## M0 — Baseline and scope
 
@@ -18,7 +28,7 @@ See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the exe
 - **Exit:** reproducible correctness and performance baseline, plus a ranked bottleneck list. Do not start broad rewrites before this.
 - **Status:** exit criteria met on 2026-12-26; the work queue that follows from the evidence is in [[next-steps]].
 
-## M1 — Minimal native backend slice
+## M1 — Historical LLVM-patch prototype (superseded by Z0)
 
 - [x] Choose integration strategy based on M0 evidence: upstream LLVM changes, compatible alternative paths, or a small independent backend; write down trade-offs. → [[integration-strategy]] (patch series on the pinned LLVM; gate for revisiting recorded there)
 - [x] Prove an end-to-end vertical slice: parse/lower representative LLVM IR, emit valid arm64 machine code and an object/executable, link and execute. → with the chosen strategy the slice is the candidate toolchain (pin + `patches/<tag>/series`, `toolchain/candidate.sh`); it compiles, links and runs the 21 programs of the smoke corpus, also from LLVM IR through `llc` ([[M2-localizer-report]])

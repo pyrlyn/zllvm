@@ -1,6 +1,6 @@
 ---
 title: Integration strategy
-status: decided
+status: superseded
 tags: [zllvm, strategy, architecture]
 ---
 
@@ -9,7 +9,11 @@ tags: [zllvm, strategy, architecture]
 First item of [[ROADMAP]] M1: choose how ZLLVM relates to LLVM, based on the evidence in [[M0-baseline-report]].
 How candidates are measured is in [[measurement-protocol]]; the work queue is in [[next-steps]].
 
-## Decision
+## Superseded decision (2026-12-29)
+
+The owner has chosen Zig as the implementation language and the existing LLVM backend via its C API. See [[zig-architecture]]. The strategy below describes the historical patch-only experiment; preserve its evidence and source separately. Do not continue patch-only development as the main product.
+
+## Historical decision
 
 **ZLLVM is a patch series on the pinned LLVM release**, kept in `patches/<tag>/` and applied to a candidate tree
 that is built next to the untouched baseline. A separate code path inside LLVM or an independent backend is not
