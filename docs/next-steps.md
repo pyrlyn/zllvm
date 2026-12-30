@@ -9,6 +9,16 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — D5: LLVM optimized with a profile
+
+- [[D5-pgo-report]]: the pinned LLVM built with a profile and link-time optimization. Instructions fall 17% in debug and 21% in
+  release on 24 programs, 26 to 29% on LLVM source files, with identical objects.
+- Accepted by the owner although an empty debug module needs 1.5% more memory. Small programs need 1 to 6% less.
+- The executable is linked without local symbols: 43.9 MB instead of 53.6 MB with the same machine code, 49.6 MB before D5. For a
+  profile with names, remove `-x` in `build.zig`.
+- With it, debug stands at 0.65 and release at 0.58 of LLVM's instructions on the 24 programs. The goals are 0.25 and 0.50.
+- Needs the owner: FastISel, see the D2 entry.
+
 ## 2026-12-30 — Peak memory depends on the signature
 
 - The same code under another signature differs by 2 to 14% in peak memory. `tools/peak.py` compares over twelve signatures;

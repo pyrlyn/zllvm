@@ -29,7 +29,8 @@ pub fn main(init: std.process.Init) !void {
     };
     file.close(io);
     // The object is written, and nothing is buffered: skip the exit handlers of LLVM and of the C library as well.
-    std.c._exit(0);
+    // Only a build that records a profile needs them: one writes the profile.
+    if (!@import("options").record) std.c._exit(0);
 }
 
 fn fatal(comptime format: []const u8, args: anytype) noreturn {
