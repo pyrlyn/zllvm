@@ -102,12 +102,14 @@ fn libraries(b: *std.Build, config: []const u8) []const std.Build.LazyPath {
 /// the system's in LLVM. A program that needs it (`std.json` does, for 128-bit floats) fails to link here.
 fn link(b: *std.Build, name: []const u8, root: []const u8, api: *std.Build.Module, libs: []const std.Build.LazyPath, record: bool) std.Build.LazyPath {
     const target = api.resolved_target.?;
+    const options = b.addOptions();
+    options.addOption(bool, "record", record);
     const object = b.addObject(.{ .name = name, .root_module = b.createModule(.{
         .root_source_file = b.path(root),
         .target = target,
         .optimize = api.optimize,
         .link_libc = true,
-        .imports = &.{.{ .name = "zllvm", .module = api }},
+        .imports = &.{ .{ .name = "zllvm", .module = api }, .{ .name = "options", .module = options.createModule() } },
     }) });
     const operators = b.addObject(.{ .name = "operator_new", .root_module = b.createModule(.{
         .root_source_file = b.path("src/operator_new.zig"),
