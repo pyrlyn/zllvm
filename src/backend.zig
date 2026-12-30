@@ -238,16 +238,21 @@ fn orderConstructors(allocator: std.mem.Allocator, module: c.LLVMModuleRef, mach
     c.LLVMSetInitializer(global, c.LLVMConstArray2(element, values.ptr, count));
 }
 
-/// Reads the input of a compile. A regular file is mapped, so that its pages are not copied and do not count as memory of
+/// Reads the input of a compile. A large regular file is mapped, so that its pages are not copied and do not count as memory of
 /// the process, which is also what LLVM's tools do. The mapping lasts as long as the process.
 pub fn mapInput(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
     const limit = 256 * 1024 * 1024;
-    const dir = std.Io.Dir.cwd();
-    const file = try dir.openFile(io, path, .{});
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
     defer file.close(io);
     const stat = try file.stat(io);
-    // A pipe has no size, and an empty file cannot be mapped.
-    if (stat.kind != .file or stat.size == 0) return dir.readFileAlloc(io, path, allocator, .limited(limit));
+    // A pipe has no size, and for a small file a mapping costs more than the copy. LLVM draws the line here too.
+    if (stat.kind != .file or stat.size < 4 * std.heap.pageSize()) {
+        var reader = file.reader(io, &.{});
+        return reader.interface.allocRemaining(allocator, .limited(limit)) catch |err| switch (err) {
+            error.ReadFailed => reader.err orelse error.ReadFailed,
+            else => err,
+        };
+    }
     if (stat.size >= limit) return error.StreamTooLong;
     const map = try std.Io.File.MemoryMap.create(io, file, .{ .len = @intCast(stat.size), .protection = .{ .read = true } });
     return map.memory;
@@ -398,8 +403,8 @@ test "a mapped input without a terminator, and an object that is never freed" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    // Exactly one page, so that nothing readable has to follow the text.
-    const page = try allocator.alloc(u8, std.heap.pageSize());
+    // Whole pages, so that nothing readable has to follow the text, and enough of them to be mapped.
+    const page = try allocator.alloc(u8, 4 * std.heap.pageSize());
     defer allocator.free(page);
     @memset(page, '\n');
     @memcpy(page[0..sample.len], sample);
@@ -417,11 +422,14 @@ test "a mapped input without a terminator, and an object that is never freed" {
     const bitcode = writer.LLVMWriteBitcodeToMemoryBuffer(module);
     defer c.LLVMDisposeMemoryBuffer(bitcode);
 
-    for ([_][]const u8{ page, c.LLVMGetBufferStart(bitcode)[0..c.LLVMGetBufferSize(bitcode)] }) |content| {
+    // The arena is for the inputs that are read.
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    for ([_][]const u8{ page, sample, c.LLVMGetBufferStart(bitcode)[0..c.LLVMGetBufferSize(bitcode)] }) |content| {
         try tmp.dir.writeFile(io, .{ .sub_path = "input", .data = content });
         const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/input", .{tmp.sub_path});
         defer allocator.free(path);
-        const mapped = try mapInput(io, allocator, path);
+        const mapped = try mapInput(io, arena.allocator(), path);
         try std.testing.expectEqualSlices(u8, content, mapped);
         for ([_]Mode{ .debug, .release }) |mode| {
             const expected = try emitObject(allocator, content, .{ .mode = mode });
@@ -432,7 +440,7 @@ test "a mapped input without a terminator, and an object that is never freed" {
     try tmp.dir.writeFile(io, .{ .sub_path = "input", .data = "" });
     const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/input", .{tmp.sub_path});
     defer allocator.free(path);
-    try std.testing.expectEqual(0, (try mapInput(io, allocator, path)).len);
+    try std.testing.expectEqual(0, (try mapInput(io, arena.allocator(), path)).len);
 }
 
 test "non-native target is not silently replaced" {
