@@ -217,6 +217,14 @@ pub const Context = struct {
     }
 };
 
+pub fn takeFlag(args: *std.ArrayList([]const u8), name: []const u8) bool {
+    for (args.items, 0..) |a, i| if (std.mem.eql(u8, a, name)) {
+        _ = args.orderedRemove(i);
+        return true;
+    };
+    return false;
+}
+
 pub fn takeOption(args: *std.ArrayList([]const u8), name: []const u8) ?[]const u8 {
     for (args.items, 0..) |a, i| {
         if (!std.mem.eql(u8, a, name)) continue;

@@ -9,6 +9,16 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — FastISel, as an option
+
+- [[D6-fastisel-report]]: `zllvm fast_debug` compiles with LLVM's FastISel after rewriting array addresses so that it can fold
+  them. `debug` is unchanged. Whether the option becomes the default, or is merged at all, is the owner's decision.
+- Fewer instructions are not less time here: five of the thirteen programs run 7 to 19% longer. Measure wall time or
+  cycles before proposing FastISel as the default.
+- LLVM 23.1.8's FastISel reads the wrong address for `x + (uintptr_t)&local`. `src/addressing.zig` avoids it. Not reported to
+  LLVM.
+- Next, if the owner wants it: a way to make FastISel write `subs` for a compare. The C API has none.
+
 ## 2026-12-30 — Peak memory depends on the signature
 
 - The same code under another signature differs by 2 to 14% in peak memory. `tools/peak.py` compares over twelve signatures;

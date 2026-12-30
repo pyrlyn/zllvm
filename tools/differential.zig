@@ -5,6 +5,8 @@
 //! `cross` are also linked with one object of each compiler, which checks the calling convention.
 //!
 //! --ir DIR       also compare every .ll file in DIR, retargeted to macOS (for LLVM's own tests); repeatable
+//! --fast-debug   use ZLLVM's `fast_debug` mode for debug. Its objects differ from the reference by design, so only
+//!                whether they compile is compared; the programs still have to link, run and verify
 //! --jobs N       parallel compiles (default 6)
 //! --out FILE     write one tab-separated line per comparison
 const std = @import("std");
@@ -16,18 +18,19 @@ const Outcome = enum {
     identical,
     both_fail,
     different,
+    not_compared,
     only_zllvm_fails,
     only_reference_fails,
 
     /// ZLLVM may accept what the reference rejects only if that is looked at, so it counts too.
     fn isMismatch(o: Outcome) bool {
-        return o != .identical and o != .both_fail;
+        return o != .identical and o != .both_fail and o != .not_compared;
     }
 };
 
 /// Differences that come from how the reference is run, each checked by hand against LLVM 23.1.8.
-/// Anything else is a failure, and so is an entry here that is compared and no longer differs.
-const Known = struct { name: []const u8, mode: Mode, outcome: Outcome, reason: []const u8 };
+/// Anything else is a failure, and so is an entry here that is compared and no longer differs, unless it differs only `sometimes`.
+const Known = struct { name: []const u8, mode: Mode, outcome: Outcome, reason: []const u8, sometimes: bool = false };
 const known = [_]Known{
     .{ .name = "arm64ec-alias.ll", .mode = .release, .outcome = .only_reference_fails, .reason = "opt writes bitcode that llc cannot read; through textual IR both agree" },
     .{ .name = "arm64ec-hybrid-patchable.ll", .mode = .release, .outcome = .only_reference_fails, .reason = "opt writes bitcode that llc cannot read; through textual IR both agree" },
@@ -36,8 +39,30 @@ const known = [_]Known{
     .{ .name = "swifttail-funclet.ll", .mode = .release, .outcome = .different, .reason = "writing the module between opt and llc drops types; clang, in one process, emits the same entries as ZLLVM" },
 };
 
-fn findKnown(name: []const u8, mode: Mode) ?Known {
-    for (known) |k| if (k.mode == mode and std.mem.eql(u8, k.name, name)) return k;
+/// With --fast-debug: what LLVM's fast selector cannot do, or does where GlobalISel cannot. `llc -O0 -fast-isel` gives
+/// the same results.
+const known_fast = [_]Known{
+    .{ .name = "aarch64-mops-mte.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "memory tagging" },
+    .{ .name = "callbr-asm-outputs-indirect-isel.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "llc verifies the IR again before selection" },
+    .{ .name = "inlineasm-X-constraint.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel assembles an operand it cannot encode" },
+    .{ .name = "llvm.sincospi.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "masked-sdiv-fixed-length.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "masked-srem-fixed-length.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "masked-udiv-fixed-length.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "masked-urem-fixed-length.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "vector-extract-last-active.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel does not finish" },
+    .{ .name = "preserve_nonecc_swift.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "Swift attributes with preserve_none" },
+    .{ .name = "ptrauth-call-rv-marker.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "authenticated calls (arm64e)" },
+    .{ .name = "ptrauth-call.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "authenticated calls (arm64e)" },
+    .{ .name = "ptrauth-invoke.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "authenticated calls (arm64e)" },
+    .{ .name = "ptrauth-tls-darwin.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "authenticated calls (arm64e)" },
+    .{ .name = "sve-fixed-length-functions.ll", .mode = .debug, .outcome = .only_zllvm_fails, .reason = "SVE; reads freed memory and sometimes crashes", .sometimes = true },
+    .{ .name = "unsupported-cc-call.ll", .mode = .debug, .outcome = .only_reference_fails, .reason = "GlobalISel refuses the calling convention" },
+};
+
+fn findKnown(name: []const u8, mode: Mode, fast_debug: bool) ?Known {
+    const list: []const Known = if (fast_debug and mode == .debug) &known_fast else &known;
+    for (list) |k| if (k.mode == mode and std.mem.eql(u8, k.name, name)) return k;
     return null;
 }
 
@@ -49,7 +74,7 @@ const Input = struct {
     modes: []const Mode,
 };
 
-const State = struct { ctx: Context, inputs: []Input };
+const State = struct { ctx: Context, inputs: []Input, fast_debug: bool = false };
 
 const target_header = "target datalayout = \"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32\"\n" ++
     "target triple = \"arm64-apple-macosx27.0.0\"\n";
@@ -80,9 +105,10 @@ fn compare(state: State, index: usize) !void {
                 break :r try ctx.run(&.{ try ctx.tool("llc"), "-O3", "-filetype=obj", optimized, "-o", reference });
             },
         };
-        const got = try ctx.run(&.{ ctx.zllvm, @tagName(mode), input.path, ours });
+        const fast = state.fast_debug and mode == .debug;
+        const got = try ctx.run(&.{ ctx.zllvm, if (fast) "fast_debug" else @tagName(mode), input.path, ours });
         input.outcome[m] = if (want.ok and got.ok)
-            (if (std.mem.eql(u8, try ctx.read(reference), try ctx.read(ours))) .identical else .different)
+            (if (fast) .not_compared else if (std.mem.eql(u8, try ctx.read(reference), try ctx.read(ours))) .identical else .different)
         else if (want.ok) .only_zllvm_fails else if (got.ok) .only_reference_fails else .both_fail;
         if (!got.ok) input.note[m] = firstLine(got.stderr) else if (!want.ok) input.note[m] = firstLine(want.stderr);
     }
@@ -124,6 +150,7 @@ pub fn main(init: std.process.Init) !void {
     const out_path = corpus.takeOption(&args, "--out");
     var dirs: std.ArrayList([]const u8) = .empty;
     while (corpus.takeOption(&args, "--ir")) |d| try dirs.append(arena, d);
+    const fast_debug = corpus.takeFlag(&args, "--fast-debug");
     const ctx: Context = try .init(init, &args, "differential");
     if (args.items.len != 0) corpus.fatal("unknown option {s}", .{args.items[0]});
 
@@ -157,7 +184,7 @@ pub fn main(init: std.process.Init) !void {
         const slots = try inputs.addManyAsSlice(arena, names.items.len);
         try corpus.parallel(jobs, names.items.len, Retarget{ .ctx = ctx, .dir = d, .work = work, .names = names.items, .inputs = slots }, retarget);
     }
-    const state: State = .{ .ctx = ctx, .inputs = inputs.items };
+    const state: State = .{ .ctx = ctx, .inputs = inputs.items, .fast_debug = fast_debug };
     try corpus.parallel(jobs, inputs.items.len, state, compare);
 
     var tsv: std.ArrayList(u8) = .empty;
@@ -170,11 +197,11 @@ pub fn main(init: std.process.Init) !void {
             const m = @backingInt(mode);
             const outcome = input.outcome[m];
             counts[m][@backingInt(outcome)] += 1;
-            const expected = if (label[0] == 'i') findKnown(input.name, mode) else null;
+            const expected = if (label[0] == 'i') findKnown(input.name, mode, fast_debug) else null;
             if (expected != null and expected.?.outcome == outcome) {
                 explained += 1;
                 std.debug.print("known {t}\t{s}\t{t}\t{s}\n", .{ outcome, input.name, mode, expected.?.reason });
-            } else if (outcome.isMismatch() or expected != null) {
+            } else if (outcome.isMismatch() or (expected != null and !expected.?.sometimes)) {
                 failures += 1;
                 std.debug.print("{t}\t{s}\t{t}\t{s}\n", .{ outcome, input.name, mode, input.note[m] });
             }
