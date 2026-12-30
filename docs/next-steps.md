@@ -9,10 +9,19 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — Peak memory depends on the signature
+
+- The same code under another signature differs by 2 to 14% in peak memory. `tools/peak.py` compares over twelve signatures;
+  use it before calling a difference in memory a gain or a regression ([[measurement-protocol]]).
+- [[D4-input-and-exit-report]] is corrected: large inputs gain 8 to 12% in debug, small programs do not change.
+- Launch: of 29 M instructions, 10 M are the least any C program takes, 12 M are loading the executable and 5 M are LLVM's
+  static initializers. Signing with 16 KB pages instead of 4 KB does not help.
+
 ## 2026-12-30 — D4: input and exit
 
 - [[D4-input-and-exit-report]]: large inputs are mapped, the object is not copied, and the command-line tool ends without
-  freeing LLVM's memory. Debug compiles take 1.7% fewer instructions and 5% less memory, 14% less on LLVM source files.
+  freeing LLVM's memory. Debug compiles take 1.7% fewer instructions, and large
+  inputs 8 to 12% less memory.
 - Check the empty module for every change to memory use. Two versions of this one were worse there and nowhere else.
 - Release code size, measured with stock tools: `-enable-machine-outliner=always` takes 11 to 13% off the `__text` of the Zig
   objects, but the linked programs grow 3 to 5% and `zig_parser` runs 10% more instructions. `default<O2>` takes 4% off the
