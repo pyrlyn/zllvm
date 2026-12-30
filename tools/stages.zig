@@ -38,4 +38,5 @@ pub fn main(init: std.process.Init) !void {
     for (marks[0 .. mark_count - 1], marks[1..mark_count]) |a, b|
         try out.interface.print("{d} {d} {d} {d}\n", .{ @as(f64, @floatFromInt(b.wall - a.wall)) / 1e6, b.sample.instr - a.sample.instr, b.sample.cycles - a.sample.cycles, b.sample.peak });
     try out.interface.flush();
+    std.c._exit(0);
 }
