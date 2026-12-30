@@ -9,6 +9,23 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — Input from the Zig compiler
+
+- ZLLVM refused every module of the Zig compiler, because Zig writes the triple `aarch64-apple-macosx27.0.0-unknown`. It
+  compiles them now, in all four of Zig's modes. See [[compatibility-boundary]].
+- `corpus/zig` has three programs, listed under `zig` in the manifest. `differential`, `bench` and `ci` run them. The objects
+  are LLVM's, byte for byte. The older Python tools do not see these programs.
+- Use bitcode from Zig 0.17.1. Its textual IR has a syntax error (`, , !prof`), which `llc` rejects as well.
+- The release reference of the benchmark, `clang -cc1`, lacked `-debugger-tuning=lldb` and so wrote less debug info than
+  `clang -g`, `opt` with `llc`, and ZLLVM, which agree. Release programs without debug info were not affected.
+- Points 2 to 5 of the review of 2026-12-27 are fixed. Point 1: `mise run ci` now runs the tests of the Python harness; a
+  hosted macOS job is a matter of cost and is not set up.
+- First numbers for Zig programs against LLVM (busy host, so no wall times; `bench/results/20261229T235721-z2-zig-vs-llvm`):
+  debug 0.965 and release 0.942 of LLVM's instructions, but 1.10 and 1.15 of its peak memory. These modules are 40 to 100
+  times larger than most of the 21 programs, so the launch time that D1 saved hardly counts.
+- Next: the input is in memory up to three times and the object twice; stop that, and skip the cleanup before exit.
+- Not checked: the tests of Zig's standard library, compiled with ZLLVM.
+
 ## 2026-12-29 — D3: allocation
 
 - [[D3-allocation-report]]: blocks of up to 128 bytes come from free lists instead of `malloc`. Debug compiles take 2.3% fewer

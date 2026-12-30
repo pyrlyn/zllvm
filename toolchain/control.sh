@@ -17,9 +17,10 @@ control=$ZLLVM_CACHE/build/$LLVM_TAG-control$name
 [ -x "$ZLLVM_BIN/clang" ] || { echo "error: no build at $ZLLVM_BIN; run toolchain/build-llvm.sh" >&2; exit 1; }
 rm -rf "$control"
 mkdir -p "$control/lib"
-# Clones on APFS: no data is copied until a file is signed again.
-cp -c -R "$ZLLVM_BIN" "$control/bin"
-cp -c -R "$ZLLVM_LLVM_BUILD/lib/clang" "$control/lib/clang"
+# Clones on APFS: no data is copied until a file is signed again. Elsewhere `-c` fails, possibly half way.
+copy() { cp -c -R "$1" "$2" 2>/dev/null || { rm -rf "$2"; cp -R "$1" "$2"; }; }
+copy "$ZLLVM_BIN" "$control/bin"
+copy "$ZLLVM_LLVM_BUILD/lib/clang" "$control/lib/clang"
 for f in "$control"/bin/*; do
   # Only Mach-O files carry a signature to replace; skip links to them and scripts.
   [ -f "$f" ] && [ ! -L "$f" ] && [ "$(head -c 4 "$f" | xxd -p)" = cffaedfe ] || continue

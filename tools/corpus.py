@@ -127,14 +127,16 @@ def programs(kind=None, only=None):
     manifest = json.loads((CORPUS / "manifest.json").read_text())
     subst = lambda s: s.replace("${LLVM_SRC}", str(llvm_src())).replace("${LLVM_BUILD}", str(baseline_build()))
     out = []
+    if unknown := set(only or ()) - {prog["name"] for prog in manifest["programs"]}:
+        raise SystemExit(f"error: unknown program in {sorted(unknown)}")
     for prog in manifest["programs"]:
         if (kind and prog["kind"] != kind) or (only and prog["name"] not in only):
             continue
         prog = dict(prog, src=[subst(s) for s in prog["src"]], flags=manifest["flags"] + [subst(f) for f in prog.get("flags", [])],
                     std=manifest["std"], cxx=any(s.endswith(".cpp") for s in prog["src"]))
         out.append(prog)
-    if only and len(out) != len(set(only)):
-        raise SystemExit(f"error: unknown program in {sorted(only)}")
+    if other := set(only or ()) - {prog["name"] for prog in out}:
+        raise SystemExit(f"error: not a {kind} program: {sorted(other)}")
     return out
 
 
@@ -160,6 +162,8 @@ def llvm_tu_flags(entry):
             skip -= 1
         elif arg in ("-o", "-MT", "-MF"):
             skip = 1
+        elif arg == "-Xclang" and i + 1 == len(argv):
+            raise ValueError("compile command ends in -Xclang")
         elif arg == "-Xclang" and argv[i + 1] in ("-include-pch", "-include"):
             skip = 3   # "-Xclang -include[-pch] -Xclang <file>"
         elif arg not in ("-c", "-MD", "-Winvalid-pch", entry["file"]) and not arg.startswith(("-O", "-g")):

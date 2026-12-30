@@ -61,10 +61,11 @@ const Bench = struct {
             .zllvm => b.argv(&.{ side.path, @tagName(mode), in, out }),
             .llvm => switch (mode) {
                 .debug => b.argv(&.{ try b.ctx.tool("llc"), "-O0", "-disable-verify", "-filetype=obj", in, "-o", out }),
+                // The clang driver always passes the debugger on macOS. Without it `-cc1` writes less debug info.
                 .release => b.argv(&.{
-                    try b.ctx.tool("clang"), "-cc1",                   "-triple",   "arm64-apple-macosx27.0.0", "-O3", "-vectorize-loops",
-                    "-vectorize-slp",        "-disable-llvm-verifier", "-emit-obj", "-x",                       "ir",  in,
-                    "-o",                    out,
+                    try b.ctx.tool("clang"), "-cc1",             "-triple",        "arm64-apple-macosx27.0.0", "-O3",
+                    "-debugger-tuning=lldb", "-vectorize-loops", "-vectorize-slp", "-disable-llvm-verifier",   "-emit-obj",
+                    "-x",                    "ir",               in,               "-o",                       out,
                 }),
             },
         };
@@ -75,6 +76,7 @@ const Bench = struct {
         try args.appendSlice(b.ctx.arena, &.{ b.ld, "-dynamic", "-arch", "arm64", "-platform_version", "macos", "27.0.0", b.sdk_version, "-syslibroot", b.ctx.sdk, "-o", out });
         try args.appendSlice(b.ctx.arena, objects);
         if (p.isCxx()) try args.append(b.ctx.arena, "-lc++");
+        if (p.isZig()) try args.append(b.ctx.arena, b.ctx.zig_rt);
         try args.append(b.ctx.arena, "-lSystem");
         return b.argv(args.items);
     }

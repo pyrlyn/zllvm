@@ -81,7 +81,9 @@ fn isSupportedTriple(triple: []const u8) bool {
     if (!std.mem.eql(u8, arch, "arm64") and !std.mem.eql(u8, arch, "aarch64")) return false;
     if (!std.mem.eql(u8, parts.next() orelse return false, "apple")) return false;
     const os = parts.next() orelse return false;
-    if (parts.next() != null) return false; // an environment, such as a simulator
+    // An environment, such as a simulator. Zig spells out that there is none.
+    if (parts.next()) |environment| if (!std.mem.eql(u8, environment, "unknown")) return false;
+    if (parts.next() != null) return false;
     for ([_][]const u8{ "macosx", "macos", "darwin" }) |name| {
         if (std.mem.startsWith(u8, os, name))
             return std.mem.indexOfNone(u8, os[name.len..], "0123456789.") == null;
@@ -518,9 +520,9 @@ test "invalid debug info is removed with a warning" {
 }
 
 test "supported triples" {
-    for ([_][]const u8{ "arm64-apple-macosx27.0.0", "arm64-apple-darwin27.0.0", "aarch64-apple-macos", "arm64-apple-macosx" }) |t|
+    for ([_][]const u8{ "arm64-apple-macosx27.0.0", "arm64-apple-darwin27.0.0", "aarch64-apple-macos", "arm64-apple-macosx", "aarch64-apple-macosx27.0.1-unknown" }) |t|
         try std.testing.expect(isSupportedTriple(t));
-    for ([_][]const u8{ "", "arm64", "arm64e-apple-macosx", "arm64-apple-ios18.0", "arm64-apple-macosx14.0-macabi", "aarch64-linux-gnu", "x86_64-apple-macosx14.0", "arm64-apple-darwinish" }) |t|
+    for ([_][]const u8{ "", "arm64", "arm64e-apple-macosx", "arm64-apple-ios18.0", "arm64-apple-macosx14.0-macabi", "aarch64-linux-gnu", "x86_64-apple-macosx14.0", "arm64-apple-darwinish", "arm64-apple-macosx-", "arm64-apple-macosx-simulator", "arm64-apple-macosx-unknown-macho" }) |t|
         try std.testing.expect(!isSupportedTriple(t));
 }
 

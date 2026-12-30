@@ -34,9 +34,13 @@ description = "Run the Zig tests"
 depends = ["llvm"]
 run = "toolchain/zig-build.sh test"
 
+[tasks.test-harness]
+description = "Run the tests of the older Python harness"
+run = "python3 -m unittest discover -s tools -p 'test_*.py'"
+
 [tasks.fmt]
 description = "Check the formatting"
-run = "zig fmt --check build.zig src tools"
+run = "zig fmt --check build.zig src tools corpus"
 
 [tasks.differential]
 description = "Compare objects and programs with the pinned opt and llc (options after --)"
@@ -50,4 +54,4 @@ run = "toolchain/zig-build.sh bench -Doptimize=ReleaseFast --"
 
 [tasks.ci]
 description = "Everything a change has to pass"
-depends = ["fmt", "test", "differential"]
+depends = ["fmt", "test", "test-harness", "differential"]

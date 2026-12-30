@@ -74,6 +74,21 @@ class HarnessTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 corpus.compiler_argv(args)
 
+    def test_program_of_the_wrong_kind_is_not_called_unknown(self):
+        with mock.patch.object(corpus, "llvm_src", return_value="/src"), mock.patch.object(corpus, "baseline_build", return_value="/build"):
+            self.assertEqual([p["name"] for p in corpus.programs("smoke", ["abi"])], ["abi"])
+            with self.assertRaisesRegex(SystemExit, r"not a kernel program: \['abi'\]"):
+                corpus.programs("kernel", ["abi", "perm"])
+            with self.assertRaisesRegex(SystemExit, r"unknown program in \['nope'\]"):
+                corpus.programs("kernel", ["abi", "nope"])
+
+    def test_compile_command_that_ends_in_xclang(self):
+        with mock.patch.object(corpus, "llvm_src", return_value="/src"), mock.patch.object(corpus, "baseline_build", return_value="/build"):
+            entry = {"command": "clang -DX -Xclang -include-pch -Xclang p.pch -c a.cpp", "file": "a.cpp"}
+            self.assertEqual(corpus.llvm_tu_flags(entry)[0], "-DX")
+            with self.assertRaisesRegex(ValueError, "ends in -Xclang"):
+                corpus.llvm_tu_flags(dict(entry, command="clang -DX -Xclang"))
+
     def test_report_path_is_confined(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(corpus, "ROOT", pathlib.Path(d)):
             root = pathlib.Path(d)

@@ -9,7 +9,11 @@ if [ ! -d .git ]; then
   git remote add origin "$LLVM_REPO"
 fi
 # libc: llvm/CMakeLists.txt requires its shared headers; libunwind: lld/MachO includes its headers.
-git sparse-checkout set --cone llvm clang lld cmake third-party libunwind libc
+# Setting it takes a lock in the checkout that all worktrees share, so only when it differs: tasks may run side by side.
+dirs='clang cmake libc libunwind lld llvm third-party'
+if [ "$(git sparse-checkout list 2>/dev/null | sort | paste -sd ' ' -)" != "$dirs" ]; then
+  git sparse-checkout set --cone $dirs
+fi
 if [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "$LLVM_SHA" ]; then
   git fetch -q --depth 1 origin "$LLVM_SHA"
   git checkout -q --detach FETCH_HEAD

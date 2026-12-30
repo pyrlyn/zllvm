@@ -1,5 +1,5 @@
 //! Shared by tools/differential.zig and tools/bench.zig: command line, corpus manifest, child processes
-//! and a parallel loop. The compile commands are those of tools/corpus.py.
+//! and a parallel loop. The compile commands for C and C++ are those of tools/corpus.py, which has no Zig programs.
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -13,6 +13,13 @@ pub const Mode = enum {
         return switch (mode) {
             .debug => &.{ "-O0", "-g" },
             .release => &.{ "-O2", "-Xclang", "-disable-llvm-passes" },
+        };
+    }
+
+    fn zig(mode: Mode) []const u8 {
+        return switch (mode) {
+            .debug => "Debug",
+            .release => "ReleaseFast",
         };
     }
 };
@@ -30,12 +37,17 @@ pub const Program = struct {
         for (p.src) |s| if (std.mem.endsWith(u8, s, ".cpp")) return true;
         return false;
     }
+
+    pub fn isZig(p: Program) bool {
+        return std.mem.endsWith(u8, p.src[0], ".zig");
+    }
 };
 
 const Manifest = struct {
     std: struct { c: []const u8, cxx: []const u8 },
     flags: []const []const u8,
-    programs: []Program,
+    programs: []Program, // `init` adds those of `zig`
+    zig: []const Program,
 };
 
 pub const Context = struct {
@@ -45,12 +57,15 @@ pub const Context = struct {
     llvm_src: []const u8,
     root: []const u8,
     zllvm: []const u8,
+    zig: []const u8,
+    /// Zig's compiler-rt, which its programs need for 128-bit arithmetic.
+    zig_rt: []const u8,
     sdk: []const u8,
     work: []const u8,
     manifest: Manifest,
     environ: *std.process.Environ.Map,
 
-    /// Takes `--llvm-bin`, `--llvm-src` and `--zllvm`, which build.zig passes, out of `args`.
+    /// Takes `--llvm-bin`, `--llvm-src`, `--zig` and `--zllvm`, which build.zig passes, out of `args`.
     /// Has to run in the root of the repository.
     pub fn init(process: std.process.Init, args: *std.ArrayList([]const u8), label: []const u8) !Context {
         const io = process.io;
@@ -68,11 +83,13 @@ pub const Context = struct {
         ctx.root = try std.process.currentPathAlloc(io, arena);
         const zllvm = takeOption(args, "--zllvm") orelse fatal("missing --zllvm", .{});
         ctx.zllvm = try Io.Dir.cwd().realPathFileAlloc(io, zllvm, arena);
+        ctx.zig = takeOption(args, "--zig") orelse fatal("missing --zig", .{});
         const sdk = try ctx.exec(&.{ "/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path" });
         ctx.sdk = std.mem.trim(u8, sdk, " \n");
         const text = try Io.Dir.cwd().readFileAlloc(io, try ctx.path(&.{ ctx.root, "corpus/manifest.json" }), arena, .limited(1 << 20));
         const raw = try std.json.parseFromSliceLeaky(Manifest, arena, text, .{ .ignore_unknown_fields = true });
         ctx.manifest = raw;
+        ctx.manifest.programs = try std.mem.concat(arena, Program, &.{ raw.programs, raw.zig });
         for (ctx.manifest.programs) |*p| {
             p.src = try ctx.substitute(p.src);
             p.flags = try ctx.substitute(p.flags);
@@ -80,6 +97,10 @@ pub const Context = struct {
         ctx.work = try ctx.path(&.{ ctx.root, ".zig-cache", label });
         Io.Dir.cwd().deleteTree(io, ctx.work) catch {};
         try Io.Dir.cwd().createDirPath(io, ctx.work);
+        const empty = try ctx.path(&.{ ctx.work, "empty.zig" });
+        try ctx.write(empty, "");
+        ctx.zig_rt = try ctx.path(&.{ ctx.work, "libzigrt.a" });
+        _ = try ctx.exec(try ctx.zigArgv("build-lib", empty, .release, &.{ "-static", "-fcompiler-rt", try ctx.format("-femit-bin={s}", .{ctx.zig_rt}) }));
         return ctx;
     }
 
@@ -145,8 +166,23 @@ pub const Context = struct {
         return r.stdout;
     }
 
-    /// Compiles one corpus source to unoptimized bitcode or textual IR for a back end.
+    /// The cache is in the work directory, which starts empty: a cached compile would write no IR.
+    fn zigArgv(ctx: Context, command: []const u8, src: []const u8, mode: Mode, more: []const []const u8) ![]const []const u8 {
+        return std.mem.concat(ctx.arena, []const u8, &.{
+            &.{ ctx.zig, command, src, "-O", mode.zig(), "-fllvm", "-target", "aarch64-macos.27.0" },
+            &.{ "--cache-dir", try ctx.path(&.{ ctx.work, "zig-cache" }) },
+            more,
+        });
+    }
+
+    /// Compiles one corpus source to unoptimized bitcode or textual IR for a back end. Zig sources give only
+    /// bitcode: the text that Zig 0.17.1 prints is not valid IR.
     pub fn emitIr(ctx: Context, p: Program, src: []const u8, mode: Mode, out: []const u8) !void {
+        if (p.src.len != 0 and p.isZig()) {
+            std.debug.assert(std.mem.endsWith(u8, out, ".bc"));
+            _ = try ctx.exec(try ctx.zigArgv("build-exe", src, mode, &.{ "-fno-emit-bin", try ctx.format("--verbose-llvm-bc={s}", .{out}) }));
+            return;
+        }
         var argv: std.ArrayList([]const u8) = .empty;
         const is_cxx = std.mem.endsWith(u8, src, ".cpp");
         try argv.appendSlice(ctx.arena, &.{ try ctx.tool("clang"), if (is_cxx) ctx.manifest.std.cxx else ctx.manifest.std.c });
@@ -171,6 +207,7 @@ pub const Context = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.append(ctx.arena, try ctx.tool(if (p.isCxx()) "clang++" else "clang"));
         try argv.appendSlice(ctx.arena, objects);
+        if (p.isZig()) try argv.append(ctx.arena, ctx.zig_rt);
         try argv.appendSlice(ctx.arena, &.{ "-isysroot", ctx.sdk, "-o", out });
         return argv.items;
     }
