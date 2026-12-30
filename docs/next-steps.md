@@ -9,6 +9,14 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — D5: LLVM optimized with a profile, needs the owner
+
+- [[D5-pgo-report]]: the pinned LLVM built with a profile and link-time optimization. Instructions fall 17% in debug and 21% in
+  release on 24 programs, 26 to 29% on LLVM source files, with identical objects.
+- Not merged: an empty debug module needs 2.3% more memory, `memory` in release 3.6%.
+- With it, debug stands at 0.65 and release at 0.58 of LLVM's instructions on the 24 programs. The goals are 0.25 and 0.50.
+- Also needs the owner: FastISel, see the D2 entry.
+
 ## 2026-12-30 — D4: input and exit
 
 - [[D4-input-and-exit-report]]: large inputs are mapped, the object is not copied, and the command-line tool ends without

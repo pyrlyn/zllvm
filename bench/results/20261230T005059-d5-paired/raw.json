@@ -1,0 +1,8477 @@
+{
+ "meta": {
+  "harness": "tools/bench.zig",
+  "started": "2026-12-30T00:50:59+00:00",
+  "host": {
+   "model": "Mac15,9",
+   "cpu": "Apple M3 Max",
+   "cores": 16,
+   "memory_gib": 64,
+   "os": "27.0.1 26A434",
+   "xcode": "Xcode 27.3, Build version 27C47",
+   "sdk": "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk",
+   "linker": "@(#)PROGRAM:ld PROJECT:ld-27200"
+  },
+  "repo": {
+   "commit": "2913ddb881495013f3c0a555bfdf5823a35ffbc9",
+   "dirty": false
+  },
+  "llvm_pin": {
+   "LLVM_REPO": "https://github.com/llvm/llvm-project",
+   "LLVM_TAG": "llvmorg-23.1.8",
+   "LLVM_SHA": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
+  },
+  "toolchains": {
+   "base": {
+    "bin": "/private/tmp/claude-501/-Users-listepo-GitHub/faeee605-9ca0-4868-a586-f0a344a969da/scratchpad/zllvm-main15",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm-main15": "665c0c86ce88845ac18d06c653cdb28a2bdceb77109a7e64b621997a1125050c"
+    }
+   },
+   "zllvm": {
+    "bin": "~/GitHub/_worktrees/zllvm-d5/.zig-cache/o/799d614834a8595e675c6a355f4fb532/zllvm",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "zllvm": "113a79728ae9cbc5c718d7cbbc35042871f06175c4f26dc5343a5e28513a4ab6"
+    }
+   },
+   "control": {
+    "bin": "~/GitHub/_worktrees/zllvm-d5/.zig-cache/bench/control",
+    "version": "zllvm over LLVM 23.1.8",
+    "sha256": {
+     "control": "5f20015c83dd1bc110429e475ffde03b645ddefc472c1bd8be793b4b2e3c07a5"
+    }
+   }
+  },
+  "protocol": {
+   "rounds": 7,
+   "warmup_rounds": 1,
+   "suites": "startup,compile",
+   "condition": "process-cold, page-cache-warm",
+   "case": null
+  },
+  "load_start": [
+   22.35546875
+  ],
+  "load_end": [
+   14.9345703125
+  ],
+  "load_per_round": [
+   18.82421875,
+   11.68017578125,
+   15.39501953125,
+   10.46533203125,
+   9.1669921875,
+   14.33447265625,
+   19.4990234375,
+   15.6787109375
+  ]
+ },
+ "text_bytes": {
+  "int_arith/debug": {
+   "base": 5472,
+   "zllvm": 5472,
+   "control": 5472
+  },
+  "int_arith/release": {
+   "base": 4040,
+   "zllvm": 4040,
+   "control": 4040
+  },
+  "fp_arith/debug": {
+   "base": 4540,
+   "zllvm": 4540,
+   "control": 4540
+  },
+  "fp_arith/release": {
+   "base": 3260,
+   "zllvm": 3260,
+   "control": 3260
+  },
+  "abi/debug": {
+   "base": 10920,
+   "zllvm": 10920,
+   "control": 10920
+  },
+  "abi/release": {
+   "base": 10048,
+   "zllvm": 10048,
+   "control": 10048
+  },
+  "control_flow/debug": {
+   "base": 5712,
+   "zllvm": 5712,
+   "control": 5712
+  },
+  "control_flow/release": {
+   "base": 4748,
+   "zllvm": 4748,
+   "control": 4748
+  },
+  "memory/debug": {
+   "base": 9800,
+   "zllvm": 9800,
+   "control": 9800
+  },
+  "memory/release": {
+   "base": 9348,
+   "zllvm": 9348,
+   "control": 9348
+  },
+  "link/debug": {
+   "base": 1912,
+   "zllvm": 1912,
+   "control": 1912
+  },
+  "link/release": {
+   "base": 1240,
+   "zllvm": 1240,
+   "control": 1240
+  },
+  "cxx/debug": {
+   "base": 60676,
+   "zllvm": 60676,
+   "control": 60676
+  },
+  "cxx/release": {
+   "base": 15672,
+   "zllvm": 15672,
+   "control": 15672
+  },
+  "threads/debug": {
+   "base": 1732,
+   "zllvm": 1732,
+   "control": 1732
+  },
+  "threads/release": {
+   "base": 1592,
+   "zllvm": 1592,
+   "control": 1592
+  },
+  "vec/debug": {
+   "base": 6584,
+   "zllvm": 6584,
+   "control": 6584
+  },
+  "vec/release": {
+   "base": 7728,
+   "zllvm": 7728,
+   "control": 7728
+  },
+  "errors/debug": {
+   "base": 1808,
+   "zllvm": 1808,
+   "control": 1808
+  },
+  "errors/release": {
+   "base": 1368,
+   "zllvm": 1368,
+   "control": 1368
+  },
+  "nbody/debug": {
+   "base": 2344,
+   "zllvm": 2344,
+   "control": 2344
+  },
+  "nbody/release": {
+   "base": 2100,
+   "zllvm": 2100,
+   "control": 2100
+  },
+  "perm/debug": {
+   "base": 1040,
+   "zllvm": 1040,
+   "control": 1040
+  },
+  "perm/release": {
+   "base": 884,
+   "zllvm": 884,
+   "control": 884
+  },
+  "mandel/debug": {
+   "base": 948,
+   "zllvm": 948,
+   "control": 948
+  },
+  "mandel/release": {
+   "base": 388,
+   "zllvm": 388,
+   "control": 388
+  },
+  "sha256/debug": {
+   "base": 2824,
+   "zllvm": 2824,
+   "control": 2824
+  },
+  "sha256/release": {
+   "base": 2456,
+   "zllvm": 2456,
+   "control": 2456
+  },
+  "lz/debug": {
+   "base": 2424,
+   "zllvm": 2424,
+   "control": 2424
+  },
+  "lz/release": {
+   "base": 1460,
+   "zllvm": 1460,
+   "control": 1460
+  },
+  "interp/debug": {
+   "base": 1512,
+   "zllvm": 1512,
+   "control": 1512
+  },
+  "interp/release": {
+   "base": 736,
+   "zllvm": 736,
+   "control": 736
+  },
+  "matmul/debug": {
+   "base": 1720,
+   "zllvm": 1720,
+   "control": 1720
+  },
+  "matmul/release": {
+   "base": 1164,
+   "zllvm": 1164,
+   "control": 1164
+  },
+  "sort/debug": {
+   "base": 3316,
+   "zllvm": 3316,
+   "control": 3316
+  },
+  "sort/release": {
+   "base": 2016,
+   "zllvm": 2016,
+   "control": 2016
+  },
+  "hashmap/debug": {
+   "base": 2756,
+   "zllvm": 2756,
+   "control": 2756
+  },
+  "hashmap/release": {
+   "base": 1804,
+   "zllvm": 1804,
+   "control": 1804
+  },
+  "containers/debug": {
+   "base": 62768,
+   "zllvm": 62768,
+   "control": 62768
+  },
+  "containers/release": {
+   "base": 14880,
+   "zllvm": 14880,
+   "control": 14880
+  },
+  "blake3/debug": {
+   "base": 159824,
+   "zllvm": 159824,
+   "control": 159824
+  },
+  "blake3/release": {
+   "base": 19316,
+   "zllvm": 19316,
+   "control": 19316
+  },
+  "zig_lang/debug": {
+   "base": 1287920,
+   "zllvm": 1287920,
+   "control": 1287920
+  },
+  "zig_lang/release": {
+   "base": 261136,
+   "zllvm": 261136,
+   "control": 261136
+  },
+  "zig_collections/debug": {
+   "base": 1297364,
+   "zllvm": 1297364,
+   "control": 1297364
+  },
+  "zig_collections/release": {
+   "base": 260868,
+   "zllvm": 260868,
+   "control": 260868
+  },
+  "zig_parser/debug": {
+   "base": 1471620,
+   "zllvm": 1471620,
+   "control": 1471620
+  },
+  "zig_parser/release": {
+   "base": 304676,
+   "zllvm": 304676,
+   "control": 304676
+  }
+ },
+ "sizes": {
+  "int_arith/debug": {
+   "base": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   },
+   "zllvm": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   },
+   "control": {
+    "object": 17024,
+    "object_text": 5472,
+    "executable": 35096,
+    "linked_text": 5472
+   }
+  },
+  "int_arith/release": {
+   "base": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33736,
+    "linked_text": 4040
+   },
+   "zllvm": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33736,
+    "linked_text": 4040
+   },
+   "control": {
+    "object": 6104,
+    "object_text": 4040,
+    "executable": 33744,
+    "linked_text": 4040
+   }
+  },
+  "fp_arith/debug": {
+   "base": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34968,
+    "linked_text": 4540
+   },
+   "zllvm": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34968,
+    "linked_text": 4540
+   },
+   "control": {
+    "object": 15296,
+    "object_text": 4540,
+    "executable": 34968,
+    "linked_text": 4540
+   }
+  },
+  "fp_arith/release": {
+   "base": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33640,
+    "linked_text": 3260
+   },
+   "zllvm": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33640,
+    "linked_text": 3260
+   },
+   "control": {
+    "object": 5184,
+    "object_text": 3260,
+    "executable": 33648,
+    "linked_text": 3260
+   }
+  },
+  "abi/debug": {
+   "base": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38544,
+    "linked_text": 10920
+   },
+   "zllvm": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38544,
+    "linked_text": 10920
+   },
+   "control": {
+    "object": 39184,
+    "object_text": 10920,
+    "executable": 38552,
+    "linked_text": 10920
+   }
+  },
+  "abi/release": {
+   "base": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   },
+   "zllvm": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   },
+   "control": {
+    "object": 16112,
+    "object_text": 10048,
+    "executable": 34856,
+    "linked_text": 10048
+   }
+  },
+  "control_flow/debug": {
+   "base": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36504,
+    "linked_text": 5712
+   },
+   "zllvm": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36512,
+    "linked_text": 5712
+   },
+   "control": {
+    "object": 19008,
+    "object_text": 5712,
+    "executable": 36512,
+    "linked_text": 5712
+   }
+  },
+  "control_flow/release": {
+   "base": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   },
+   "zllvm": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   },
+   "control": {
+    "object": 8056,
+    "object_text": 4748,
+    "executable": 34224,
+    "linked_text": 4748
+   }
+  },
+  "memory/debug": {
+   "base": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53176,
+    "linked_text": 9800
+   },
+   "zllvm": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53192,
+    "linked_text": 9800
+   },
+   "control": {
+    "object": 28904,
+    "object_text": 9800,
+    "executable": 53192,
+    "linked_text": 9800
+   }
+  },
+  "memory/release": {
+   "base": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   },
+   "zllvm": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   },
+   "control": {
+    "object": 14784,
+    "object_text": 9348,
+    "executable": 51128,
+    "linked_text": 9348
+   }
+  },
+  "link/debug": {
+   "base": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53472,
+    "linked_text": 1944
+   },
+   "zllvm": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53480,
+    "linked_text": 1944
+   },
+   "control": {
+    "object": 17648,
+    "object_text": 1912,
+    "executable": 53496,
+    "linked_text": 1944
+   }
+  },
+  "link/release": {
+   "base": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   },
+   "zllvm": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   },
+   "control": {
+    "object": 6728,
+    "object_text": 1240,
+    "executable": 51064,
+    "linked_text": 1256
+   }
+  },
+  "cxx/debug": {
+   "base": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278576,
+    "linked_text": 60840
+   },
+   "zllvm": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278576,
+    "linked_text": 60840
+   },
+   "control": {
+    "object": 634464,
+    "object_text": 60676,
+    "executable": 278584,
+    "linked_text": 60840
+   }
+  },
+  "cxx/release": {
+   "base": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   },
+   "zllvm": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   },
+   "control": {
+    "object": 31384,
+    "object_text": 15672,
+    "executable": 75256,
+    "linked_text": 15720
+   }
+  },
+  "threads/debug": {
+   "base": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51768,
+    "linked_text": 1732
+   },
+   "zllvm": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51768,
+    "linked_text": 1732
+   },
+   "control": {
+    "object": 11344,
+    "object_text": 1732,
+    "executable": 51768,
+    "linked_text": 1732
+   }
+  },
+  "threads/release": {
+   "base": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   },
+   "zllvm": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   },
+   "control": {
+    "object": 4520,
+    "object_text": 1592,
+    "executable": 50696,
+    "linked_text": 1592
+   }
+  },
+  "vec/debug": {
+   "base": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35120,
+    "linked_text": 6584
+   },
+   "zllvm": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35120,
+    "linked_text": 6584
+   },
+   "control": {
+    "object": 20456,
+    "object_text": 6584,
+    "executable": 35128,
+    "linked_text": 6584
+   }
+  },
+  "vec/release": {
+   "base": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   },
+   "zllvm": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   },
+   "control": {
+    "object": 11528,
+    "object_text": 7728,
+    "executable": 33720,
+    "linked_text": 7728
+   }
+  },
+  "errors/debug": {
+   "base": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35528,
+    "linked_text": 1808
+   },
+   "zllvm": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35528,
+    "linked_text": 1808
+   },
+   "control": {
+    "object": 12312,
+    "object_text": 1808,
+    "executable": 35528,
+    "linked_text": 1808
+   }
+  },
+  "errors/release": {
+   "base": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   },
+   "zllvm": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   },
+   "control": {
+    "object": 4160,
+    "object_text": 1368,
+    "executable": 34296,
+    "linked_text": 1368
+   }
+  },
+  "nbody/debug": {
+   "base": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34568,
+    "linked_text": 2344
+   },
+   "zllvm": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34568,
+    "linked_text": 2344
+   },
+   "control": {
+    "object": 9352,
+    "object_text": 2344,
+    "executable": 34568,
+    "linked_text": 2344
+   }
+  },
+  "nbody/release": {
+   "base": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   },
+   "zllvm": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   },
+   "control": {
+    "object": 4416,
+    "object_text": 2100,
+    "executable": 33704,
+    "linked_text": 2100
+   }
+  },
+  "perm/debug": {
+   "base": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34032,
+    "linked_text": 1040
+   },
+   "zllvm": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34040,
+    "linked_text": 1040
+   },
+   "control": {
+    "object": 5576,
+    "object_text": 1040,
+    "executable": 34040,
+    "linked_text": 1040
+   }
+  },
+  "perm/release": {
+   "base": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   },
+   "zllvm": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   },
+   "control": {
+    "object": 2112,
+    "object_text": 884,
+    "executable": 33704,
+    "linked_text": 884
+   }
+  },
+  "mandel/debug": {
+   "base": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34216,
+    "linked_text": 948
+   },
+   "zllvm": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34216,
+    "linked_text": 948
+   },
+   "control": {
+    "object": 5728,
+    "object_text": 948,
+    "executable": 34216,
+    "linked_text": 948
+   }
+  },
+  "mandel/release": {
+   "base": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   },
+   "zllvm": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   },
+   "control": {
+    "object": 1392,
+    "object_text": 388,
+    "executable": 33512,
+    "linked_text": 388
+   }
+  },
+  "sha256/debug": {
+   "base": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34792,
+    "linked_text": 2824
+   },
+   "zllvm": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34792,
+    "linked_text": 2824
+   },
+   "control": {
+    "object": 11328,
+    "object_text": 2824,
+    "executable": 34808,
+    "linked_text": 2824
+   }
+  },
+  "sha256/release": {
+   "base": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   },
+   "zllvm": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   },
+   "control": {
+    "object": 4552,
+    "object_text": 2456,
+    "executable": 33768,
+    "linked_text": 2456
+   }
+  },
+  "lz/debug": {
+   "base": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34704,
+    "linked_text": 2424
+   },
+   "zllvm": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34704,
+    "linked_text": 2424
+   },
+   "control": {
+    "object": 11616,
+    "object_text": 2424,
+    "executable": 34712,
+    "linked_text": 2424
+   }
+  },
+  "lz/release": {
+   "base": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33824,
+    "linked_text": 1460
+   },
+   "zllvm": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33832,
+    "linked_text": 1460
+   },
+   "control": {
+    "object": 3992,
+    "object_text": 1460,
+    "executable": 33832,
+    "linked_text": 1460
+   }
+  },
+  "interp/debug": {
+   "base": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   },
+   "zllvm": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   },
+   "control": {
+    "object": 8328,
+    "object_text": 1512,
+    "executable": 34488,
+    "linked_text": 1512
+   }
+  },
+  "interp/release": {
+   "base": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   },
+   "zllvm": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   },
+   "control": {
+    "object": 2608,
+    "object_text": 736,
+    "executable": 33784,
+    "linked_text": 736
+   }
+  },
+  "matmul/debug": {
+   "base": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34520,
+    "linked_text": 1720
+   },
+   "zllvm": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34520,
+    "linked_text": 1720
+   },
+   "control": {
+    "object": 8624,
+    "object_text": 1720,
+    "executable": 34520,
+    "linked_text": 1720
+   }
+  },
+  "matmul/release": {
+   "base": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   },
+   "zllvm": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   },
+   "control": {
+    "object": 2744,
+    "object_text": 1164,
+    "executable": 33624,
+    "linked_text": 1164
+   }
+  },
+  "sort/debug": {
+   "base": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35024,
+    "linked_text": 3316
+   },
+   "zllvm": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35032,
+    "linked_text": 3316
+   },
+   "control": {
+    "object": 11696,
+    "object_text": 3316,
+    "executable": 35032,
+    "linked_text": 3316
+   }
+  },
+  "sort/release": {
+   "base": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   },
+   "zllvm": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   },
+   "control": {
+    "object": 3448,
+    "object_text": 2016,
+    "executable": 33768,
+    "linked_text": 2016
+   }
+  },
+  "hashmap/debug": {
+   "base": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35080,
+    "linked_text": 2756
+   },
+   "zllvm": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35080,
+    "linked_text": 2756
+   },
+   "control": {
+    "object": 10952,
+    "object_text": 2756,
+    "executable": 35080,
+    "linked_text": 2756
+   }
+  },
+  "hashmap/release": {
+   "base": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   },
+   "zllvm": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   },
+   "control": {
+    "object": 3944,
+    "object_text": 1804,
+    "executable": 33944,
+    "linked_text": 1804
+   }
+  },
+  "containers/debug": {
+   "base": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275240,
+    "linked_text": 62768
+   },
+   "zllvm": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275240,
+    "linked_text": 62768
+   },
+   "control": {
+    "object": 675728,
+    "object_text": 62768,
+    "executable": 275248,
+    "linked_text": 62768
+   }
+  },
+  "containers/release": {
+   "base": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57464,
+    "linked_text": 14880
+   },
+   "zllvm": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57472,
+    "linked_text": 14880
+   },
+   "control": {
+    "object": 26656,
+    "object_text": 14880,
+    "executable": 57472,
+    "linked_text": 14880
+   }
+  },
+  "blake3/debug": {
+   "base": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203480,
+    "linked_text": 159824
+   },
+   "zllvm": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203480,
+    "linked_text": 159824
+   },
+   "control": {
+    "object": 405672,
+    "object_text": 159824,
+    "executable": 203480,
+    "linked_text": 159824
+   }
+  },
+  "blake3/release": {
+   "base": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   },
+   "zllvm": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   },
+   "control": {
+    "object": 27064,
+    "object_text": 19316,
+    "executable": 51512,
+    "linked_text": 19316
+   }
+  },
+  "zig_lang/debug": {
+   "base": {
+    "object": 3790096,
+    "object_text": 1287920,
+    "executable": 2269864,
+    "linked_text": 1422460
+   },
+   "zllvm": {
+    "object": 3790096,
+    "object_text": 1287920,
+    "executable": 2269864,
+    "linked_text": 1422460
+   },
+   "control": {
+    "object": 3790096,
+    "object_text": 1287920,
+    "executable": 2269864,
+    "linked_text": 1422460
+   }
+  },
+  "zig_lang/release": {
+   "base": {
+    "object": 2283776,
+    "object_text": 261136,
+    "executable": 729704,
+    "linked_text": 396132
+   },
+   "zllvm": {
+    "object": 2283776,
+    "object_text": 261136,
+    "executable": 729704,
+    "linked_text": 396132
+   },
+   "control": {
+    "object": 2283776,
+    "object_text": 261136,
+    "executable": 729712,
+    "linked_text": 396132
+   }
+  },
+  "zig_collections/debug": {
+   "base": {
+    "object": 3771072,
+    "object_text": 1297364,
+    "executable": 2252768,
+    "linked_text": 1431904
+   },
+   "zllvm": {
+    "object": 3771072,
+    "object_text": 1297364,
+    "executable": 2252768,
+    "linked_text": 1431904
+   },
+   "control": {
+    "object": 3771072,
+    "object_text": 1297364,
+    "executable": 2252768,
+    "linked_text": 1431904
+   }
+  },
+  "zig_collections/release": {
+   "base": {
+    "object": 2319120,
+    "object_text": 260868,
+    "executable": 710672,
+    "linked_text": 395864
+   },
+   "zllvm": {
+    "object": 2319120,
+    "object_text": 260868,
+    "executable": 710688,
+    "linked_text": 395864
+   },
+   "control": {
+    "object": 2319120,
+    "object_text": 260868,
+    "executable": 710688,
+    "linked_text": 395864
+   }
+  },
+  "zig_parser/debug": {
+   "base": {
+    "object": 4158400,
+    "object_text": 1471620,
+    "executable": 2477688,
+    "linked_text": 1606160
+   },
+   "zllvm": {
+    "object": 4158400,
+    "object_text": 1471620,
+    "executable": 2477688,
+    "linked_text": 1606160
+   },
+   "control": {
+    "object": 4158400,
+    "object_text": 1471620,
+    "executable": 2477696,
+    "linked_text": 1606160
+   }
+  },
+  "zig_parser/release": {
+   "base": {
+    "object": 2776776,
+    "object_text": 304676,
+    "executable": 769016,
+    "linked_text": 439736
+   },
+   "zllvm": {
+    "object": 2776776,
+    "object_text": 304676,
+    "executable": 769024,
+    "linked_text": 439736
+   },
+   "control": {
+    "object": 2776776,
+    "object_text": 304676,
+    "executable": 769024,
+    "linked_text": 439736
+   }
+  }
+ },
+ "identical": {
+  "int_arith/debug": true,
+  "int_arith/release": true,
+  "fp_arith/debug": true,
+  "fp_arith/release": true,
+  "abi/debug": true,
+  "abi/release": true,
+  "control_flow/debug": true,
+  "control_flow/release": true,
+  "memory/debug": true,
+  "memory/release": true,
+  "link/debug": true,
+  "link/release": true,
+  "cxx/debug": true,
+  "cxx/release": true,
+  "threads/debug": true,
+  "threads/release": true,
+  "vec/debug": true,
+  "vec/release": true,
+  "errors/debug": true,
+  "errors/release": true,
+  "nbody/debug": true,
+  "nbody/release": true,
+  "perm/debug": true,
+  "perm/release": true,
+  "mandel/debug": true,
+  "mandel/release": true,
+  "sha256/debug": true,
+  "sha256/release": true,
+  "lz/debug": true,
+  "lz/release": true,
+  "interp/debug": true,
+  "interp/release": true,
+  "matmul/debug": true,
+  "matmul/release": true,
+  "sort/debug": true,
+  "sort/release": true,
+  "hashmap/debug": true,
+  "hashmap/release": true,
+  "containers/debug": true,
+  "containers/release": true,
+  "blake3/debug": true,
+  "blake3/release": true,
+  "zig_lang/debug": true,
+  "zig_lang/release": true,
+  "zig_collections/debug": true,
+  "zig_collections/release": true,
+  "zig_parser/debug": true,
+  "zig_parser/release": true
+ },
+ "samples": {
+  "startup/empty/debug": {
+   "base": {
+    "wall": [
+     4.6985,
+     5.1753,
+     5.164,
+     4.5153,
+     4.9758,
+     5.4331,
+     4.3806
+    ],
+    "cpu": [
+     3.401,
+     3.396,
+     3.726,
+     3.218,
+     3.277,
+     3.862,
+     3.074
+    ],
+    "instr": [
+     33.5524,
+     33.5702,
+     33.4741,
+     33.5281,
+     33.3846,
+     33.999,
+     33.4433
+    ],
+    "cycles": [
+     13.037,
+     13.4616,
+     13.9747,
+     12.5963,
+     13.0719,
+     14.2165,
+     12.4373
+    ],
+    "peak": [
+     2.7817,
+     2.8129,
+     2.7817,
+     2.7348,
+     2.8285,
+     2.766,
+     2.8285
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     5.637,
+     4.8243,
+     4.8446,
+     5.2775,
+     4.4335,
+     5.0885,
+     5.5801
+    ],
+    "cpu": [
+     3.57,
+     3.148,
+     3.365,
+     3.341,
+     3.057,
+     3.446,
+     3.475
+    ],
+    "instr": [
+     32.7695,
+     31.7255,
+     31.6061,
+     31.6097,
+     31.7664,
+     32.1534,
+     32.2463
+    ],
+    "cycles": [
+     13.4821,
+     12.6262,
+     12.4013,
+     13.4748,
+     12.3705,
+     12.6493,
+     13.283
+    ],
+    "peak": [
+     2.8754,
+     2.8754,
+     2.8754,
+     2.8754,
+     2.766,
+     2.891,
+     2.766
+    ]
+   },
+   "control": {
+    "wall": [
+     4.863,
+     6.0872,
+     4.7513,
+     4.7743,
+     5.6823,
+     4.9886,
+     4.9423
+    ],
+    "cpu": [
+     3.343,
+     3.82,
+     3.534,
+     3.273,
+     3.649,
+     3.537,
+     3.302
+    ],
+    "instr": [
+     33.8461,
+     33.9755,
+     33.6727,
+     33.7083,
+     33.8507,
+     33.622,
+     33.8264
+    ],
+    "cycles": [
+     12.6087,
+     14.3598,
+     13.0638,
+     13.1329,
+     14.3731,
+     13.1862,
+     13.2048
+    ],
+    "peak": [
+     2.891,
+     2.891,
+     2.9067,
+     2.8598,
+     2.9067,
+     2.9067,
+     2.8754
+    ]
+   }
+  },
+  "startup/empty/release": {
+   "base": {
+    "wall": [
+     4.7995,
+     5.2365,
+     5.0195,
+     4.7591,
+     4.7135,
+     5.2702,
+     5.076
+    ],
+    "cpu": [
+     3.56,
+     3.631,
+     3.85,
+     3.43,
+     3.438,
+     3.932,
+     3.55
+    ],
+    "instr": [
+     36.7397,
+     36.7312,
+     37.0243,
+     36.6339,
+     36.8041,
+     36.7848,
+     37.0254
+    ],
+    "cycles": [
+     13.3968,
+     13.7407,
+     14.1567,
+     13.453,
+     13.8569,
+     14.5114,
+     14.2122
+    ],
+    "peak": [
+     3.2192,
+     3.2036,
+     3.2504,
+     3.1567,
+     3.2504,
+     3.0942,
+     3.2661
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     4.7716,
+     4.673,
+     4.8265,
+     4.721,
+     4.8205,
+     4.8961,
+     5.5101
+    ],
+    "cpu": [
+     3.393,
+     3.302,
+     3.493,
+     3.315,
+     3.193,
+     3.568,
+     3.195
+    ],
+    "instr": [
+     34.7704,
+     34.8001,
+     34.5317,
+     34.7455,
+     34.5896,
+     34.9396,
+     34.783
+    ],
+    "cycles": [
+     12.7358,
+     12.976,
+     12.886,
+     13.0859,
+     12.9272,
+     13.2081,
+     12.9112
+    ],
+    "peak": [
+     3.1879,
+     3.2035,
+     3.2192,
+     3.1879,
+     3.1879,
+     3.2192,
+     3.0942
+    ]
+   },
+   "control": {
+    "wall": [
+     5.4422,
+     4.8842,
+     4.8211,
+     4.8963,
+     4.9012,
+     4.9698,
+     4.5122
+    ],
+    "cpu": [
+     3.813,
+     3.58,
+     3.699,
+     3.658,
+     3.862,
+     3.773,
+     3.297
+    ],
+    "instr": [
+     36.9234,
+     36.8414,
+     37.0918,
+     36.7208,
+     36.678,
+     36.771,
+     36.8462
+    ],
+    "cycles": [
+     14.3025,
+     13.6191,
+     13.6267,
+     14.4875,
+     14.1809,
+     14.1877,
+     13.3098
+    ],
+    "peak": [
+     3.2661,
+     3.1254,
+     3.266,
+     3.1723,
+     3.2504,
+     3.0942,
+     3.1723
+    ]
+   }
+  },
+  "compile/int_arith/debug": {
+   "base": {
+    "wall": [
+     8.4062,
+     8.6715,
+     8.6325,
+     8.3783,
+     8.5288,
+     9.926,
+     8.416
+    ],
+    "cpu": [
+     6.993,
+     7.342,
+     7.46,
+     7.008,
+     7.132,
+     8.513,
+     6.882
+    ],
+    "instr": [
+     77.1132,
+     77.064,
+     77.1794,
+     77.4758,
+     77.0172,
+     77.2082,
+     77.4896
+    ],
+    "cycles": [
+     26.7525,
+     27.7918,
+     27.5423,
+     27.0918,
+     27.7284,
+     28.8899,
+     26.7082
+    ],
+    "peak": [
+     4.8129,
+     4.8911,
+     5.016,
+     4.8442,
+     4.9223,
+     4.8286,
+     4.9692
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     7.6236,
+     7.7806,
+     7.9585,
+     7.5219,
+     7.4827,
+     8.946,
+     7.3906
+    ],
+    "cpu": [
+     6.242,
+     6.327,
+     6.542,
+     6.184,
+     6.009,
+     7.143,
+     5.962
+    ],
+    "instr": [
+     64.906,
+     65.3251,
+     65.1552,
+     64.8158,
+     65.2096,
+     65.177,
+     65.0612
+    ],
+    "cycles": [
+     23.679,
+     23.9336,
+     24.1971,
+     23.5283,
+     23.4663,
+     25.0822,
+     23.2503
+    ],
+    "peak": [
+     4.6879,
+     5.0629,
+     4.9692,
+     4.7817,
+     4.9535,
+     4.9848,
+     5.0161
+    ]
+   },
+   "control": {
+    "wall": [
+     8.7805,
+     8.916,
+     8.5467,
+     8.4698,
+     8.411,
+     8.4843,
+     8.4109
+    ],
+    "cpu": [
+     7.227,
+     7.219,
+     7.408,
+     7.097,
+     7.028,
+     7.229,
+     7.055
+    ],
+    "instr": [
+     77.1264,
+     77.1481,
+     77.6157,
+     77.138,
+     76.7936,
+     77.229,
+     76.7146
+    ],
+    "cycles": [
+     27.2702,
+     27.3771,
+     27.2373,
+     27.4812,
+     27.029,
+     27.3791,
+     27.138
+    ],
+    "peak": [
+     4.7035,
+     4.9536,
+     5.1567,
+     4.7348,
+     4.7035,
+     4.9536,
+     4.7035
+    ]
+   }
+  },
+  "compile/int_arith/release": {
+   "base": {
+    "wall": [
+     35.8881,
+     35.132,
+     38.4855,
+     35.2618,
+     35.0513,
+     37.519,
+     36.4363
+    ],
+    "cpu": [
+     34.268,
+     33.342,
+     37.159,
+     33.468,
+     33.093,
+     35.907,
+     34.926
+    ],
+    "instr": [
+     412.1563,
+     412.923,
+     412.59,
+     412.002,
+     412.5521,
+     412.3386,
+     412.1624
+    ],
+    "cycles": [
+     126.7078,
+     125.9823,
+     124.877,
+     126.0632,
+     125.9747,
+     126.9633,
+     126.1035
+    ],
+    "peak": [
+     6.3754,
+     6.6567,
+     6.0473,
+     6.4067,
+     6.7348,
+     6.4067,
+     6.4536
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     26.1642,
+     31.5288,
+     28.741,
+     26.0411,
+     26.7946,
+     28.4668,
+     26.0049
+    ],
+    "cpu": [
+     24.553,
+     24.985,
+     27.452,
+     24.487,
+     24.926,
+     26.863,
+     24.361
+    ],
+    "instr": [
+     313.0984,
+     313.5514,
+     313.7865,
+     313.4724,
+     313.1524,
+     313.6022,
+     313.1786
+    ],
+    "cycles": [
+     93.2648,
+     94.6021,
+     93.7773,
+     93.0325,
+     94.473,
+     94.6991,
+     92.5818
+    ],
+    "peak": [
+     6.1567,
+     6.1567,
+     6.4067,
+     6.4223,
+     6.1254,
+     6.5473,
+     6.516
+    ]
+   },
+   "control": {
+    "wall": [
+     35.5048,
+     34.6219,
+     38.6156,
+     35.3542,
+     34.3238,
+     38.7023,
+     34.7875
+    ],
+    "cpu": [
+     33.377,
+     33.226,
+     37.21,
+     33.696,
+     32.984,
+     37.145,
+     33.197
+    ],
+    "instr": [
+     412.6388,
+     413.02,
+     413.151,
+     412.2115,
+     412.6519,
+     412.4896,
+     412.6443
+    ],
+    "cycles": [
+     126.0613,
+     125.036,
+     125.9301,
+     126.4484,
+     125.4927,
+     127.2228,
+     125.3117
+    ],
+    "peak": [
+     6.641,
+     6.7661,
+     6.7817,
+     6.8286,
+     6.7661,
+     6.8129,
+     7.016
+    ]
+   }
+  },
+  "compile/fp_arith/debug": {
+   "base": {
+    "wall": [
+     8.2225,
+     9.6982,
+     8.6414,
+     8.2647,
+     8.7069,
+     8.5921,
+     8.277
+    ],
+    "cpu": [
+     6.942,
+     7.192,
+     7.365,
+     6.848,
+     7.131,
+     7.211,
+     6.989
+    ],
+    "instr": [
+     71.4164,
+     71.5863,
+     71.87,
+     71.5544,
+     71.4892,
+     71.3634,
+     71.6202
+    ],
+    "cycles": [
+     26.1997,
+     26.7181,
+     26.6595,
+     26.0615,
+     26.8728,
+     26.9628,
+     25.8407
+    ],
+    "peak": [
+     4.8129,
+     4.7348,
+     4.8911,
+     4.9067,
+     4.7661,
+     4.8442,
+     4.7036
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     7.5946,
+     7.9783,
+     7.9601,
+     7.6319,
+     7.9175,
+     8.4915,
+     7.7098
+    ],
+    "cpu": [
+     6.061,
+     6.167,
+     6.646,
+     5.994,
+     6.25,
+     6.98,
+     6.321
+    ],
+    "instr": [
+     61.0048,
+     61.0148,
+     61.3821,
+     61.1268,
+     61.1531,
+     61.2755,
+     61.1167
+    ],
+    "cycles": [
+     23.3161,
+     23.1269,
+     23.5858,
+     23.6522,
+     23.3617,
+     24.5743,
+     23.3272
+    ],
+    "peak": [
+     4.9067,
+     4.7973,
+     4.7817,
+     4.8598,
+     4.7973,
+     4.8442,
+     4.9067
+    ]
+   },
+   "control": {
+    "wall": [
+     8.6513,
+     9.6592,
+     8.4383,
+     8.5103,
+     9.635,
+     8.4185,
+     8.4364
+    ],
+    "cpu": [
+     7.22,
+     6.935,
+     7.291,
+     6.925,
+     8.026,
+     7.289,
+     7.089
+    ],
+    "instr": [
+     71.5459,
+     71.4638,
+     71.6864,
+     71.6973,
+     71.8157,
+     71.4865,
+     72.0663
+    ],
+    "cycles": [
+     26.9059,
+     26.853,
+     26.4157,
+     26.3146,
+     27.4842,
+     26.6863,
+     26.2387
+    ],
+    "peak": [
+     4.8598,
+     4.9067,
+     4.8598,
+     4.6098,
+     4.8598,
+     4.891,
+     4.6723
+    ]
+   }
+  },
+  "compile/fp_arith/release": {
+   "base": {
+    "wall": [
+     27.2759,
+     28.0591,
+     27.2386,
+     27.449,
+     28.0996,
+     29.9489,
+     28.0219
+    ],
+    "cpu": [
+     25.781,
+     26.277,
+     25.958,
+     25.572,
+     25.989,
+     28.666,
+     26.608
+    ],
+    "instr": [
+     289.6657,
+     290.4467,
+     290.0209,
+     289.929,
+     289.905,
+     289.3251,
+     290.2521
+    ],
+    "cycles": [
+     97.2525,
+     98.8448,
+     97.933,
+     96.9873,
+     98.4872,
+     99.0146,
+     96.5748
+    ],
+    "peak": [
+     6.3129,
+     6.2973,
+     6.2504,
+     6.266,
+     6.4536,
+     5.9692,
+     5.9848
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     22.2113,
+     21.6954,
+     22.1096,
+     22.2157,
+     23.0792,
+     22.1808,
+     22.6224
+    ],
+    "cpu": [
+     20.452,
+     19.964,
+     20.481,
+     20.516,
+     20.976,
+     20.699,
+     21.211
+    ],
+    "instr": [
+     224.9969,
+     225.1981,
+     225.4756,
+     224.8357,
+     225.1747,
+     224.8386,
+     225.0477
+    ],
+    "cycles": [
+     76.8531,
+     75.7813,
+     77.3445,
+     76.955,
+     77.8025,
+     77.9233,
+     76.2672
+    ],
+    "peak": [
+     6.266,
+     6.3598,
+     6.3598,
+     6.3129,
+     6.1723,
+     6.3598,
+     6.0473
+    ]
+   },
+   "control": {
+    "wall": [
+     28.0705,
+     27.4705,
+     27.619,
+     27.7074,
+     27.6005,
+     30.0533,
+     28.6355
+    ],
+    "cpu": [
+     26.008,
+     25.905,
+     26.352,
+     26,
+     25.839,
+     28.463,
+     27.115
+    ],
+    "instr": [
+     289.6211,
+     289.7866,
+     290.5773,
+     289.5521,
+     289.7606,
+     290.1729,
+     290.667
+    ],
+    "cycles": [
+     98.1567,
+     98.103,
+     97.2534,
+     98.0513,
+     98.6492,
+     98.3206,
+     98.9263
+    ],
+    "peak": [
+     6.1723,
+     6.3285,
+     6.3911,
+     6.5473,
+     6.516,
+     6.3442,
+     6.4848
+    ]
+   }
+  },
+  "compile/abi/debug": {
+   "base": {
+    "wall": [
+     21.1285,
+     20.2551,
+     19.011,
+     18.9078,
+     19.3828,
+     19.1416,
+     19.4573
+    ],
+    "cpu": [
+     17.914,
+     16.571,
+     16.201,
+     16.285,
+     16.165,
+     16.518,
+     17.255
+    ],
+    "instr": [
+     171.5782,
+     172.3951,
+     171.5596,
+     171.5839,
+     171.8764,
+     172.0476,
+     171.4361
+    ],
+    "cycles": [
+     64.4104,
+     63.0911,
+     61.1691,
+     62.872,
+     61.917,
+     62.7992,
+     62.432
+    ],
+    "peak": [
+     5.516,
+     5.5786,
+     5.266,
+     5.5785,
+     5.5629,
+     5.5629,
+     5.516
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     21.278,
+     17.6134,
+     16.964,
+     17.5962,
+     17.4285,
+     17.8565,
+     20.2479
+    ],
+    "cpu": [
+     14.509,
+     14.228,
+     13.88,
+     14.034,
+     14.068,
+     14.477,
+     15.38
+    ],
+    "instr": [
+     143.2065,
+     142.5557,
+     142.9616,
+     143.1619,
+     142.7539,
+     142.4251,
+     143.7879
+    ],
+    "cycles": [
+     54.976,
+     54.7026,
+     53.3675,
+     54.3472,
+     54.476,
+     55.0277,
+     55.5435
+    ],
+    "peak": [
+     5.3129,
+     5.2661,
+     5.4379,
+     5.3911,
+     5.3754,
+     5.2973,
+     5.4536
+    ]
+   },
+   "control": {
+    "wall": [
+     21.01,
+     20.7227,
+     19.4262,
+     18.973,
+     19.8849,
+     19.1448,
+     18.9901
+    ],
+    "cpu": [
+     17.64,
+     16.318,
+     16.339,
+     16.159,
+     16.439,
+     16.169,
+     16.699
+    ],
+    "instr": [
+     171.7307,
+     172.0832,
+     171.3686,
+     171.6458,
+     171.8861,
+     171.4718,
+     171.7199
+    ],
+    "cycles": [
+     63.8643,
+     62.9908,
+     61.9473,
+     61.8708,
+     62.5072,
+     62.49,
+     62.3168
+    ],
+    "peak": [
+     5.3754,
+     5.4379,
+     5.5629,
+     5.516,
+     5.5317,
+     5.4223,
+     5.5473
+    ]
+   }
+  },
+  "compile/abi/release": {
+   "base": {
+    "wall": [
+     93.399,
+     84.5594,
+     84.4608,
+     91.3527,
+     84.7065,
+     86.7513,
+     85.2991
+    ],
+    "cpu": [
+     89.734,
+     80.892,
+     81.202,
+     88.304,
+     80.995,
+     83.014,
+     82.225
+    ],
+    "instr": [
+     1013.3347,
+     1012.5117,
+     1012.8129,
+     1011.9991,
+     1012.0423,
+     1011.7181,
+     1010.4513
+    ],
+    "cycles": [
+     310.3634,
+     305.9434,
+     306.5963,
+     309.9561,
+     306.712,
+     310.5746,
+     309.6791
+    ],
+    "peak": [
+     7.7504,
+     7.516,
+     7.7817,
+     7.4848,
+     7.7817,
+     7.4848,
+     7.4379
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     74.4687,
+     69.5666,
+     66.4653,
+     74.5002,
+     67.494,
+     66.9316,
+     67.9905
+    ],
+    "cpu": [
+     71.287,
+     65.782,
+     62.982,
+     71.276,
+     63.531,
+     62.843,
+     64.289
+    ],
+    "instr": [
+     789.8545,
+     790.2693,
+     789.2351,
+     787.7305,
+     787.8212,
+     787.5158,
+     789.2424
+    ],
+    "cycles": [
+     241.508,
+     247.8676,
+     236.8581,
+     241.3252,
+     239.4326,
+     238.4293,
+     240.3424
+    ],
+    "peak": [
+     7.7036,
+     7.7036,
+     7.641,
+     7.6723,
+     7.6098,
+     7.6098,
+     7.3598
+    ]
+   },
+   "control": {
+    "wall": [
+     89.8436,
+     85.1178,
+     84.6559,
+     89.5648,
+     85.3085,
+     88.623,
+     92.97
+    ],
+    "cpu": [
+     86.355,
+     81.501,
+     81.157,
+     86.574,
+     81.59,
+     82.148,
+     90.389
+    ],
+    "instr": [
+     1013.4133,
+     1012.9325,
+     1012.5088,
+     1012.1581,
+     1011.7408,
+     1011.0341,
+     1012.3701
+    ],
+    "cycles": [
+     308.5777,
+     308.443,
+     306.4546,
+     309.3076,
+     307.3673,
+     309.3784,
+     306.8903
+    ],
+    "peak": [
+     7.8286,
+     7.8754,
+     8.0317,
+     7.8754,
+     7.9067,
+     7.8598,
+     8.0317
+    ]
+   }
+  },
+  "compile/control_flow/debug": {
+   "base": {
+    "wall": [
+     9.6009,
+     9.6998,
+     9.4077,
+     9.814,
+     9.126,
+     8.9608,
+     9.3548
+    ],
+    "cpu": [
+     8.216,
+     7.564,
+     7.277,
+     8.356,
+     7.583,
+     7.484,
+     7.728
+    ],
+    "instr": [
+     78.2785,
+     78.1922,
+     78.3606,
+     78.4983,
+     78.4899,
+     78.116,
+     78.487
+    ],
+    "cycles": [
+     29.2225,
+     29.2225,
+     28.2128,
+     29.7088,
+     29.4919,
+     28.1417,
+     29.1426
+    ],
+    "peak": [
+     4.9223,
+     4.9692,
+     4.891,
+     4.9379,
+     5.0942,
+     5.0629,
+     5.0004
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     8.0476,
+     9.4706,
+     8.2659,
+     8.1117,
+     8.6847,
+     8.2078,
+     7.931
+    ],
+    "cpu": [
+     6.792,
+     6.844,
+     6.523,
+     6.896,
+     6.703,
+     6.441,
+     6.304
+    ],
+    "instr": [
+     65.8211,
+     65.6301,
+     65.6643,
+     65.6743,
+     65.5103,
+     65.7413,
+     65.7091
+    ],
+    "cycles": [
+     24.5813,
+     27.1637,
+     25.0357,
+     24.9797,
+     25.3249,
+     25.6196,
+     24.9153
+    ],
+    "peak": [
+     4.9535,
+     4.7973,
+     5.0004,
+     4.9379,
+     4.7661,
+     4.9848,
+     5.0004
+    ]
+   },
+   "control": {
+    "wall": [
+     9.23,
+     10.667,
+     9.0532,
+     9.2593,
+     8.866,
+     9.8599,
+     9.5989
+    ],
+    "cpu": [
+     8.021,
+     7.476,
+     7.55,
+     8.037,
+     7.149,
+     7.842,
+     8.057
+    ],
+    "instr": [
+     78.5781,
+     78.3797,
+     78.1571,
+     78.5037,
+     78.4617,
+     78.0119,
+     77.9622
+    ],
+    "cycles": [
+     29.0574,
+     29.2403,
+     28.5168,
+     29.0951,
+     28.2109,
+     29.5349,
+     32.0372
+    ],
+    "peak": [
+     5.0004,
+     5.0004,
+     5.0161,
+     4.8754,
+     5.0161,
+     4.7817,
+     4.9848
+    ]
+   }
+  },
+  "compile/control_flow/release": {
+   "base": {
+    "wall": [
+     38.182,
+     41.798,
+     37.584,
+     39.5415,
+     38.9267,
+     37.9695,
+     38.4393
+    ],
+    "cpu": [
+     36.585,
+     39.18,
+     36.118,
+     37.732,
+     36.634,
+     36.349,
+     36.694
+    ],
+    "instr": [
+     365.8057,
+     366.0297,
+     366.138,
+     365.6704,
+     365.8887,
+     365.7065,
+     365.9006
+    ],
+    "cycles": [
+     138.5347,
+     140.7282,
+     136.7245,
+     139.853,
+     139.3304,
+     137.8047,
+     138.7473
+    ],
+    "peak": [
+     7.4536,
+     7.4379,
+     7.3754,
+     7.4848,
+     7.4066,
+     7.5004,
+     7.3442
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     31.0496,
+     34.4173,
+     30.7446,
+     31.9979,
+     31.491,
+     31.5737,
+     30.5815
+    ],
+    "cpu": [
+     29.727,
+     32.034,
+     29.162,
+     30.734,
+     29.494,
+     29.64,
+     28.679
+    ],
+    "instr": [
+     283.3,
+     283.3102,
+     283.2859,
+     283.0196,
+     282.9204,
+     282.9904,
+     283.4447
+    ],
+    "cycles": [
+     111.1546,
+     113.9593,
+     110.1791,
+     110.7032,
+     111.2252,
+     111.5083,
+     109.491
+    ],
+    "peak": [
+     7.7504,
+     7.6254,
+     7.7504,
+     7.6254,
+     7.7504,
+     7.7036,
+     7.7192
+    ]
+   },
+   "control": {
+    "wall": [
+     38.2543,
+     40.4968,
+     38.1724,
+     38.5136,
+     38.1591,
+     38.4985,
+     39.5982
+    ],
+    "cpu": [
+     37.005,
+     39.027,
+     36.601,
+     36.957,
+     36.267,
+     36.548,
+     37.899
+    ],
+    "instr": [
+     366.1956,
+     366.2642,
+     365.9979,
+     365.8225,
+     366.0613,
+     366.3872,
+     365.7235
+    ],
+    "cycles": [
+     139.187,
+     140.5715,
+     138.2107,
+     139.3971,
+     137.4324,
+     139.9984,
+     143.1322
+    ],
+    "peak": [
+     7.6254,
+     7.8286,
+     7.4535,
+     7.6098,
+     7.7817,
+     8.141,
+     7.7661
+    ]
+   }
+  },
+  "compile/memory/debug": {
+   "base": {
+    "wall": [
+     11.3044,
+     12.0281,
+     11.4257,
+     11.321,
+     11.984,
+     11.6043,
+     11.0993
+    ],
+    "cpu": [
+     9.777,
+     10.464,
+     9.836,
+     9.725,
+     10.024,
+     9.98,
+     9.682
+    ],
+    "instr": [
+     105.9964,
+     105.9914,
+     105.7595,
+     106.0035,
+     106.2125,
+     106.2372,
+     105.8605
+    ],
+    "cycles": [
+     36.9176,
+     38.2418,
+     37.1207,
+     37.6366,
+     37.8148,
+     37.7521,
+     36.7671
+    ],
+    "peak": [
+     5.9692,
+     5.9379,
+     6.0942,
+     6.2192,
+     6.0629,
+     6.3129,
+     6.2504
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     10.4899,
+     10.1453,
+     10.0567,
+     10.2375,
+     10.1248,
+     10.6694,
+     10.3468
+    ],
+    "cpu": [
+     8.46,
+     8.743,
+     8.438,
+     8.458,
+     8.422,
+     8.695,
+     8.446
+    ],
+    "instr": [
+     86.5037,
+     86.6831,
+     86.6345,
+     86.5882,
+     86.4056,
+     86.7333,
+     86.4504
+    ],
+    "cycles": [
+     32.4569,
+     32.2976,
+     31.8921,
+     32.0762,
+     31.6811,
+     32.6848,
+     31.8614
+    ],
+    "peak": [
+     6.0942,
+     6.0942,
+     6.1411,
+     6.2036,
+     5.8442,
+     6.1411,
+     5.9848
+    ]
+   },
+   "control": {
+    "wall": [
+     11.6846,
+     12.1584,
+     10.9986,
+     12.8325,
+     11.2049,
+     14.7663,
+     11.4696
+    ],
+    "cpu": [
+     10.021,
+     10.927,
+     9.509,
+     10.91,
+     9.625,
+     10.084,
+     9.49
+    ],
+    "instr": [
+     105.8859,
+     106.0025,
+     106.0116,
+     105.6912,
+     105.7757,
+     106.1561,
+     106.0043
+    ],
+    "cycles": [
+     37.8467,
+     38.095,
+     36.5132,
+     38.6354,
+     37.5799,
+     38.0052,
+     37.4045
+    ],
+    "peak": [
+     6.0317,
+     6.2817,
+     6.141,
+     5.8754,
+     6.1098,
+     6.1879,
+     5.9692
+    ]
+   }
+  },
+  "compile/memory/release": {
+   "base": {
+    "wall": [
+     94.2153,
+     98.1568,
+     93.6829,
+     94.7397,
+     100.9493,
+     93.7303,
+     94.2303
+    ],
+    "cpu": [
+     92.052,
+     96.507,
+     91.905,
+     92.958,
+     99.198,
+     91.948,
+     92.65
+    ],
+    "instr": [
+     1209.3476,
+     1218.3729,
+     1208.0192,
+     1223.5754,
+     1211.1565,
+     1210.6793,
+     1210.1633
+    ],
+    "cycles": [
+     347.7256,
+     353.9987,
+     346.9763,
+     351.3512,
+     352.8997,
+     347.9222,
+     349.2205
+    ],
+    "peak": [
+     10.4379,
+     10.4379,
+     10.4692,
+     10.3911,
+     10.0004,
+     10.7035,
+     9.9848
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     72.7234,
+     85.186,
+     73.217,
+     73.3276,
+     73.4866,
+     73.9444,
+     73.9671
+    ],
+    "cpu": [
+     70.693,
+     83.156,
+     71.029,
+     71.284,
+     71.119,
+     70.968,
+     71.829
+    ],
+    "instr": [
+     925.441,
+     930.7528,
+     929.9627,
+     927.8175,
+     934.9239,
+     926.7392,
+     924.6112
+    ],
+    "cycles": [
+     267.059,
+     276.8324,
+     268.2406,
+     268.8534,
+     268.8009,
+     268.0634,
+     266.1731
+    ],
+    "peak": [
+     10.5473,
+     10.8442,
+     10.9223,
+     10.8754,
+     10.9067,
+     10.8285,
+     10.4536
+    ]
+   },
+   "control": {
+    "wall": [
+     94.6685,
+     106.3246,
+     94.0658,
+     94.6159,
+     97.7654,
+     94.4193,
+     94.5182
+    ],
+    "cpu": [
+     92.2,
+     104.724,
+     92.653,
+     92.522,
+     95.922,
+     92.81,
+     93.009
+    ],
+    "instr": [
+     1213.2155,
+     1210.0272,
+     1222.8488,
+     1211.8278,
+     1223.1998,
+     1214.6061,
+     1208.3207
+    ],
+    "cycles": [
+     348.3722,
+     350.6593,
+     348.8109,
+     349.2916,
+     350.238,
+     348.7378,
+     349.9492
+    ],
+    "peak": [
+     11.0473,
+     10.8286,
+     10.7348,
+     10.8754,
+     10.8754,
+     10.8911,
+     10.3442
+    ]
+   }
+  },
+  "compile/link/debug": {
+   "base": {
+    "wall": [
+     12.9342,
+     14.1435,
+     12.7481,
+     13.054,
+     12.4068,
+     26.3871,
+     12.0778
+    ],
+    "cpu": [
+     9.758,
+     9.621,
+     9.597,
+     10.031,
+     10.056,
+     10.133,
+     9.211
+    ],
+    "instr": [
+     95.4186,
+     95.3921,
+     95.7662,
+     94.8693,
+     94.5794,
+     95.3464,
+     94.8853
+    ],
+    "cycles": [
+     37.3481,
+     37.3046,
+     37.0387,
+     38.9086,
+     37.6015,
+     38.8941,
+     37.1935
+    ],
+    "peak": [
+     4.3285,
+     4.1254,
+     4.3285,
+     4.3129,
+     4.391,
+     4.3911,
+     4.3754
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     13.2895,
+     12.026,
+     11.574,
+     12.8935,
+     11.6514,
+     12.4351,
+     13.3181
+    ],
+    "cpu": [
+     9.497,
+     8.991,
+     8.683,
+     9.095,
+     9.162,
+     8.91,
+     9.307
+    ],
+    "instr": [
+     86.2008,
+     86.2803,
+     85.9882,
+     85.5546,
+     85.3577,
+     85.1627,
+     85.4371
+    ],
+    "cycles": [
+     35.2922,
+     34.1312,
+     33.2448,
+     34.6702,
+     33.7369,
+     33.9831,
+     35.1923
+    ],
+    "peak": [
+     4.391,
+     4.391,
+     4.1879,
+     4.4067,
+     4.1411,
+     4.3754,
+     4.1879
+    ]
+   },
+   "control": {
+    "wall": [
+     12.5514,
+     13.5615,
+     12.4188,
+     12.5141,
+     13.6667,
+     13.4412,
+     11.9943
+    ],
+    "cpu": [
+     9.597,
+     10.045,
+     9.456,
+     9.649,
+     10.708,
+     9.481,
+     9.59
+    ],
+    "instr": [
+     95.6725,
+     95.6806,
+     95.0188,
+     94.8565,
+     95.4251,
+     94.7419,
+     95.2169
+    ],
+    "cycles": [
+     37.1564,
+     39.0853,
+     37.1263,
+     36.7297,
+     39.1153,
+     37.109,
+     37.9042
+    ],
+    "peak": [
+     4.2661,
+     4.391,
+     4.3754,
+     4.3598,
+     4.3754,
+     4.1567,
+     4.4379
+    ]
+   }
+  },
+  "compile/link/release": {
+   "base": {
+    "wall": [
+     23.1988,
+     22.7567,
+     23.747,
+     23.1581,
+     23.6481,
+     25.2665,
+     22.809
+    ],
+    "cpu": [
+     20.127,
+     19.793,
+     20.396,
+     20.107,
+     21.458,
+     21.858,
+     19.934
+    ],
+    "instr": [
+     179.2072,
+     179.5871,
+     179.103,
+     179.1519,
+     179.9159,
+     179.394,
+     179.2979
+    ],
+    "cycles": [
+     76.2504,
+     75.5687,
+     77.5762,
+     76.6543,
+     77.6182,
+     79.7934,
+     76.7518
+    ],
+    "peak": [
+     5.7973,
+     5.5786,
+     5.5629,
+     5.5473,
+     5.8129,
+     5.5786,
+     5.5317
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     20.7523,
+     20.972,
+     20.5158,
+     20.7428,
+     21.1231,
+     20.216,
+     20.8528
+    ],
+    "cpu": [
+     17.376,
+     17.206,
+     17.388,
+     17.181,
+     18.988,
+     16.949,
+     17.628
+    ],
+    "instr": [
+     152.9002,
+     153.4329,
+     153.6095,
+     153.3756,
+     153.1343,
+     153.504,
+     153.5119
+    ],
+    "cycles": [
+     66.4355,
+     66.3863,
+     65.9496,
+     67.374,
+     67.9226,
+     65.9355,
+     67.5213
+    ],
+    "peak": [
+     5.3129,
+     5.6098,
+     5.6254,
+     5.5785,
+     5.3285,
+     5.641,
+     5.5629
+    ]
+   },
+   "control": {
+    "wall": [
+     22.7635,
+     22.9665,
+     23.1247,
+     22.7739,
+     23.9988,
+     23.2854,
+     22.5882
+    ],
+    "cpu": [
+     19.831,
+     19.951,
+     19.832,
+     19.834,
+     21.26,
+     20.207,
+     19.314
+    ],
+    "instr": [
+     179.5191,
+     179.0539,
+     179.2558,
+     179.5506,
+     179.1495,
+     179.5185,
+     179.4303
+    ],
+    "cycles": [
+     75.5045,
+     77.0645,
+     75.9468,
+     76.8774,
+     77.5405,
+     76.6188,
+     75.1759
+    ],
+    "peak": [
+     5.7661,
+     5.5317,
+     5.5629,
+     5.7817,
+     5.5317,
+     5.9692,
+     5.7661
+    ]
+   }
+  },
+  "compile/cxx/debug": {
+   "base": {
+    "wall": [
+     54.5662,
+     53.5293,
+     54.9557,
+     53.3001,
+     53.4748,
+     53.3394,
+     53.4757
+    ],
+    "cpu": [
+     52.031,
+     51.654,
+     52.268,
+     51.57,
+     51.786,
+     51.562,
+     51.469
+    ],
+    "instr": [
+     662.8831,
+     663.3074,
+     663.8939,
+     663.3702,
+     663.6361,
+     662.8496,
+     662.9482
+    ],
+    "cycles": [
+     197.5174,
+     195.0313,
+     195.8581,
+     195.2254,
+     195.9056,
+     195.4483,
+     194.3817
+    ],
+    "peak": [
+     17.3286,
+     17.1254,
+     17.2035,
+     17.2504,
+     17.2192,
+     17.5004,
+     17.2035
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     40.1459,
+     40.5268,
+     40.1748,
+     40.1119,
+     44.4383,
+     40.0535,
+     39.644
+    ],
+    "cpu": [
+     37.979,
+     38.615,
+     37.91,
+     38.214,
+     42.881,
+     38.086,
+     37.851
+    ],
+    "instr": [
+     476.2401,
+     476.2756,
+     476.5429,
+     476.7117,
+     476.5559,
+     476.6335,
+     476.1713
+    ],
+    "cycles": [
+     143.3693,
+     143.3253,
+     143.9698,
+     144.0936,
+     144.7745,
+     143.4099,
+     142.9519
+    ],
+    "peak": [
+     17.2661,
+     17.2348,
+     17.0473,
+     17.2661,
+     17.3911,
+     17.1098,
+     17.3754
+    ]
+   },
+   "control": {
+    "wall": [
+     53.6475,
+     53.1853,
+     55.6098,
+     54.3656,
+     54.8468,
+     53.6479,
+     53.5174
+    ],
+    "cpu": [
+     51.908,
+     51.557,
+     53.08,
+     51.782,
+     53.444,
+     51.804,
+     51.79
+    ],
+    "instr": [
+     663.7258,
+     663.1957,
+     662.8617,
+     662.9542,
+     663.7156,
+     663.0201,
+     663.2425
+    ],
+    "cycles": [
+     196.0185,
+     194.8803,
+     195.0399,
+     195.4855,
+     196.3595,
+     195.836,
+     195.3316
+    ],
+    "peak": [
+     17.4379,
+     16.891,
+     16.9223,
+     17.4536,
+     17.4067,
+     17.766,
+     17.4536
+    ]
+   }
+  },
+  "compile/cxx/release": {
+   "base": {
+    "wall": [
+     188.8449,
+     179.1092,
+     188.9108,
+     187.0588,
+     179.3484,
+     189.3741,
+     201.0259
+    ],
+    "cpu": [
+     186.888,
+     177.256,
+     187.015,
+     184.882,
+     177.317,
+     187.313,
+     199.159
+    ],
+    "instr": [
+     1828.8292,
+     1827.8289,
+     1830.9211,
+     1830.5309,
+     1827.9007,
+     1830.799,
+     1828.934
+    ],
+    "cycles": [
+     673.9544,
+     669.2302,
+     672.7898,
+     673.4914,
+     669.5906,
+     674.3081,
+     675.1805
+    ],
+    "peak": [
+     16.6879,
+     17.016,
+     17.0161,
+     16.9692,
+     16.4692,
+     17.0629,
+     16.6879
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     141.6945,
+     142.6133,
+     153.2521,
+     140.3981,
+     140.1117,
+     157.6605,
+     139.5963
+    ],
+    "cpu": [
+     139.549,
+     140.41,
+     151.086,
+     138.074,
+     137.965,
+     155.821,
+     137.471
+    ],
+    "instr": [
+     1379.1373,
+     1379.2571,
+     1380.1923,
+     1380.6684,
+     1378.7515,
+     1378.5412,
+     1379.4508
+    ],
+    "cycles": [
+     521.7092,
+     522.5255,
+     535.3452,
+     521.6202,
+     519.9827,
+     523.4472,
+     518.7971
+    ],
+    "peak": [
+     16.9692,
+     17.0317,
+     16.7817,
+     17.0629,
+     17.0161,
+     16.7192,
+     17.016
+    ]
+   },
+   "control": {
+    "wall": [
+     182.3066,
+     180.1685,
+     189.6153,
+     183.4407,
+     181.392,
+     181.5548,
+     193.7016
+    ],
+    "cpu": [
+     180.235,
+     178.296,
+     187.651,
+     181.466,
+     179.274,
+     180.1,
+     191.547
+    ],
+    "instr": [
+     1827.8066,
+     1827.4476,
+     1827.2278,
+     1827.673,
+     1829.8042,
+     1828.9465,
+     1827.4971
+    ],
+    "cycles": [
+     669.8118,
+     668.0296,
+     697.2446,
+     674.2322,
+     671.7706,
+     671.1113,
+     702.6366
+    ],
+    "peak": [
+     16.8129,
+     16.2661,
+     16.3755,
+     16.8911,
+     16.8598,
+     16.9223,
+     17.2036
+    ]
+   }
+  },
+  "compile/threads/debug": {
+   "base": {
+    "wall": [
+     7.1128,
+     8.2529,
+     6.9046,
+     7.2578,
+     7.9518,
+     6.7505,
+     7.3808
+    ],
+    "cpu": [
+     5.781,
+     5.836,
+     5.511,
+     5.909,
+     5.846,
+     5.233,
+     6.084
+    ],
+    "instr": [
+     52.2589,
+     52.7169,
+     52.3398,
+     52.0594,
+     51.9144,
+     51.7846,
+     52.295
+    ],
+    "cycles": [
+     21.3769,
+     22.0391,
+     21.2162,
+     21.3997,
+     21.9445,
+     21.1415,
+     21.0772
+    ],
+    "peak": [
+     4.2817,
+     4.1723,
+     4.3285,
+     4.3285,
+     4.3598,
+     4.2817,
+     4.4692
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.6768,
+     6.6783,
+     7.4615,
+     6.8441,
+     6.4999,
+     7.3519,
+     6.6514
+    ],
+    "cpu": [
+     5.241,
+     4.985,
+     5.362,
+     5.261,
+     4.93,
+     5.295,
+     5.321
+    ],
+    "instr": [
+     46.445,
+     46.5111,
+     46.6139,
+     46.3693,
+     45.8544,
+     46.334,
+     46.3126
+    ],
+    "cycles": [
+     19.4142,
+     18.7747,
+     20.2344,
+     19.3729,
+     18.5724,
+     19.9487,
+     19.2013
+    ],
+    "peak": [
+     4.3598,
+     4.3754,
+     4.3442,
+     4.4379,
+     4.4223,
+     4.4223,
+     4.141
+    ]
+   },
+   "control": {
+    "wall": [
+     7.9673,
+     6.9216,
+     7.2099,
+     7.7062,
+     7.0145,
+     7.1283,
+     8.3312
+    ],
+    "cpu": [
+     6.218,
+     5.465,
+     5.478,
+     6.134,
+     5.556,
+     5.468,
+     6.917
+    ],
+    "instr": [
+     52.7257,
+     52.7689,
+     52.0494,
+     51.9297,
+     51.8065,
+     52.1846,
+     52.369
+    ],
+    "cycles": [
+     22.1192,
+     21.681,
+     20.6845,
+     21.9896,
+     21.5939,
+     20.8522,
+     22.2904
+    ],
+    "peak": [
+     4.4692,
+     4.3911,
+     4.2192,
+     4.1879,
+     4.3442,
+     4.4848,
+     4.2348
+    ]
+   }
+  },
+  "compile/threads/release": {
+   "base": {
+    "wall": [
+     16.3128,
+     16.1887,
+     16.1193,
+     16.6068,
+     16.3768,
+     16.3031,
+     15.5153
+    ],
+    "cpu": [
+     14.897,
+     14.646,
+     14.559,
+     15.138,
+     14.541,
+     14.623,
+     14.365
+    ],
+    "instr": [
+     130.5741,
+     130.8817,
+     130.8187,
+     130.4564,
+     130.2629,
+     130.1758,
+     130.7877
+    ],
+    "cycles": [
+     55.1187,
+     55.0852,
+     54.8663,
+     55.3583,
+     56.2237,
+     54.9959,
+     54.2458
+    ],
+    "peak": [
+     5.7348,
+     5.5317,
+     5.7348,
+     5.4848,
+     5.5161,
+     5.4536,
+     5.5004
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     14.526,
+     13.7192,
+     13.8654,
+     14.7102,
+     13.8956,
+     13.8758,
+     14.1239
+    ],
+    "cpu": [
+     13.031,
+     12.53,
+     12.653,
+     13.111,
+     12.561,
+     12.117,
+     12.899
+    ],
+    "instr": [
+     108.3919,
+     108.9768,
+     108.6541,
+     108.3614,
+     108.5575,
+     108.2125,
+     108.5856
+    ],
+    "cycles": [
+     47.5494,
+     46.053,
+     47.2703,
+     47.2972,
+     46.248,
+     47.1512,
+     46.9818
+    ],
+    "peak": [
+     5.4379,
+     5.4848,
+     5.2348,
+     5.2348,
+     5.5161,
+     5.5473,
+     5.5317
+    ]
+   },
+   "control": {
+    "wall": [
+     17.0864,
+     15.7858,
+     16.0152,
+     17.2231,
+     15.7352,
+     15.739,
+     15.7929
+    ],
+    "cpu": [
+     15.637,
+     14.484,
+     14.342,
+     15.614,
+     14.232,
+     14.219,
+     14.633
+    ],
+    "instr": [
+     130.9542,
+     130.699,
+     130.8718,
+     130.6354,
+     130.275,
+     130.7311,
+     130.4081
+    ],
+    "cycles": [
+     55.8969,
+     55.1866,
+     54.2241,
+     55.7147,
+     55.3027,
+     54.0442,
+     55.9326
+    ],
+    "peak": [
+     5.5629,
+     5.6098,
+     5.6254,
+     5.7504,
+     5.516,
+     5.5785,
+     5.6723
+    ]
+   }
+  },
+  "compile/vec/debug": {
+   "base": {
+    "wall": [
+     10.5686,
+     9.6933,
+     10.0083,
+     10.2753,
+     9.9816,
+     10.2926,
+     9.7281
+    ],
+    "cpu": [
+     8.926,
+     8.226,
+     8.449,
+     8.845,
+     8.581,
+     8.424,
+     8.411
+    ],
+    "instr": [
+     90.1239,
+     90.0118,
+     90.3025,
+     90.0951,
+     90.3928,
+     90.5134,
+     89.9733
+    ],
+    "cycles": [
+     32.5422,
+     31.8291,
+     31.8471,
+     32.678,
+     31.9219,
+     31.9906,
+     32.0003
+    ],
+    "peak": [
+     5.3598,
+     5.3286,
+     5.4379,
+     5.5004,
+     5.2973,
+     5.4223,
+     5.2192
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     9.8931,
+     9.09,
+     8.6963,
+     9.5208,
+     8.8532,
+     8.7446,
+     8.4393
+    ],
+    "cpu": [
+     8.206,
+     7.422,
+     7.308,
+     7.87,
+     7.404,
+     7.241,
+     7.176
+    ],
+    "instr": [
+     76.0021,
+     75.6566,
+     75.5237,
+     75.9045,
+     75.6487,
+     75.5989,
+     75.7334
+    ],
+    "cycles": [
+     29.2656,
+     28.6827,
+     27.5809,
+     28.9771,
+     28.691,
+     28.2123,
+     28.0762
+    ],
+    "peak": [
+     5.4692,
+     5.3911,
+     5.2036,
+     5.3285,
+     5.3754,
+     5.3598,
+     5.3754
+    ]
+   },
+   "control": {
+    "wall": [
+     10.374,
+     10.0815,
+     9.906,
+     10.0431,
+     9.7014,
+     10.6865,
+     9.0865
+    ],
+    "cpu": [
+     8.788,
+     8.488,
+     8.453,
+     8.837,
+     8.315,
+     8.384,
+     8.051
+    ],
+    "instr": [
+     90.398,
+     90.1559,
+     90.0767,
+     90.2201,
+     90.1101,
+     90.4374,
+     90.0145
+    ],
+    "cycles": [
+     31.9851,
+     32.384,
+     32.5464,
+     32.3686,
+     32.5102,
+     32.2904,
+     31.1494
+    ],
+    "peak": [
+     5.3129,
+     5.4223,
+     5.3129,
+     5.0942,
+     5.1098,
+     5.4223,
+     5.4223
+    ]
+   }
+  },
+  "compile/vec/release": {
+   "base": {
+    "wall": [
+     66.0025,
+     58.5717,
+     59.5973,
+     65.5765,
+     58.6858,
+     59.891,
+     58.8054
+    ],
+    "cpu": [
+     64.22,
+     57.007,
+     57.67,
+     63.91,
+     57.116,
+     58.048,
+     57.105
+    ],
+    "instr": [
+     738.0504,
+     738.0533,
+     737.771,
+     737.0253,
+     736.8437,
+     737.5716,
+     737.4497
+    ],
+    "cycles": [
+     217.8105,
+     216.0319,
+     218.6637,
+     219.375,
+     215.4043,
+     217.4221,
+     215.7607
+    ],
+    "peak": [
+     9.5473,
+     9.1566,
+     9.7036,
+     9.141,
+     9.0629,
+     9.3911,
+     9.0161
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     45.9708,
+     46.6166,
+     44.6897,
+     45.7005,
+     46.5733,
+     44.9488,
+     47.1099
+    ],
+    "cpu": [
+     44.394,
+     44.076,
+     43.084,
+     44.034,
+     43.821,
+     43.219,
+     45.007
+    ],
+    "instr": [
+     557.1849,
+     557.7393,
+     556.9447,
+     556.4011,
+     558.1405,
+     557.1437,
+     557.6298
+    ],
+    "cycles": [
+     166.2224,
+     166.1468,
+     163.0895,
+     165.386,
+     166.2919,
+     163.951,
+     166.2609
+    ],
+    "peak": [
+     9.1723,
+     9.4692,
+     9.4535,
+     9.1879,
+     9.1254,
+     9.4848,
+     9.4223
+    ]
+   },
+   "control": {
+    "wall": [
+     64.4758,
+     60.6322,
+     59.6574,
+     65.1665,
+     58.984,
+     58.977,
+     57.9256
+    ],
+    "cpu": [
+     63.058,
+     58.753,
+     57.733,
+     63.434,
+     57.215,
+     57.241,
+     56.607
+    ],
+    "instr": [
+     738.4083,
+     738.3448,
+     737.3982,
+     737.5515,
+     736.8754,
+     737.3667,
+     737.2161
+    ],
+    "cycles": [
+     217.0139,
+     217.9366,
+     216.815,
+     218.6656,
+     216.5188,
+     216.0236,
+     214.5679
+    ],
+    "peak": [
+     9.5317,
+     9.4536,
+     9.5161,
+     9.4536,
+     9.3285,
+     8.9535,
+     8.9692
+    ]
+   }
+  },
+  "compile/errors/debug": {
+   "base": {
+    "wall": [
+     7.6613,
+     7.4009,
+     6.8315,
+     7.7646,
+     7.1578,
+     7.1214,
+     8.2886
+    ],
+    "cpu": [
+     5.942,
+     5.931,
+     5.46,
+     6.022,
+     5.608,
+     5.542,
+     6.354
+    ],
+    "instr": [
+     54.5289,
+     54.5201,
+     54.8963,
+     54.8666,
+     55.1129,
+     54.7032,
+     55.2529
+    ],
+    "cycles": [
+     22.4423,
+     21.9034,
+     21.4447,
+     22.6284,
+     22.6492,
+     21.0978,
+     23.4209
+    ],
+    "peak": [
+     4.4067,
+     4.3442,
+     4.2973,
+     4.3754,
+     4.3129,
+     4.5317,
+     4.4536
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.6747,
+     7.513,
+     6.6655,
+     6.8913,
+     7.7492,
+     6.5291,
+     6.7637
+    ],
+    "cpu": [
+     5.056,
+     5.559,
+     4.997,
+     5.13,
+     5.346,
+     4.921,
+     5.09
+    ],
+    "instr": [
+     47.6177,
+     47.9828,
+     47.5225,
+     47.9745,
+     48.0242,
+     47.6555,
+     48.1996
+    ],
+    "cycles": [
+     19.0957,
+     20.4805,
+     19.9434,
+     19.406,
+     20.2751,
+     19.7336,
+     20.3627
+    ],
+    "peak": [
+     4.1567,
+     4.4536,
+     4.2036,
+     4.4536,
+     4.4379,
+     4.2036,
+     4.4535
+    ]
+   },
+   "control": {
+    "wall": [
+     7.1925,
+     7.2992,
+     7.3133,
+     7.1348,
+     7.3242,
+     7.673,
+     7.201
+    ],
+    "cpu": [
+     5.776,
+     5.908,
+     5.702,
+     5.579,
+     5.63,
+     5.854,
+     5.731
+    ],
+    "instr": [
+     54.5027,
+     54.5586,
+     54.6545,
+     54.522,
+     54.6044,
+     54.2955,
+     54.9845
+    ],
+    "cycles": [
+     21.777,
+     21.8205,
+     21.8893,
+     22.1138,
+     21.3042,
+     22.06,
+     22.4068
+    ],
+    "peak": [
+     4.6098,
+     4.2817,
+     4.4692,
+     4.2192,
+     4.5317,
+     4.2192,
+     4.4848
+    ]
+   }
+  },
+  "compile/errors/release": {
+   "base": {
+    "wall": [
+     15.9475,
+     16.131,
+     14.9829,
+     15.5098,
+     15.8391,
+     15.2399,
+     15.2093
+    ],
+    "cpu": [
+     14.158,
+     14.738,
+     13.55,
+     13.877,
+     14.123,
+     13.656,
+     13.728
+    ],
+    "instr": [
+     124.318,
+     124.2882,
+     124.7467,
+     124.1513,
+     123.9769,
+     124.3893,
+     123.8659
+    ],
+    "cycles": [
+     53.9021,
+     53.4669,
+     51.6441,
+     53.7906,
+     53.4347,
+     52.7966,
+     53.7723
+    ],
+    "peak": [
+     5.6254,
+     5.6254,
+     5.5473,
+     5.5942,
+     5.5786,
+     5.4223,
+     5.5786
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     13.3745,
+     14.6373,
+     13.0868,
+     13.3654,
+     13.5675,
+     13.9583,
+     13.2225
+    ],
+    "cpu": [
+     11.864,
+     12.9,
+     11.65,
+     11.792,
+     11.817,
+     12.15,
+     11.58
+    ],
+    "instr": [
+     103.7549,
+     103.7771,
+     103.5935,
+     103.2125,
+     103.5056,
+     103.4096,
+     103.4094
+    ],
+    "cycles": [
+     44.6449,
+     46.2422,
+     45.1703,
+     44.9455,
+     45.9408,
+     45.724,
+     45.2146
+    ],
+    "peak": [
+     5.6254,
+     5.6254,
+     5.2973,
+     5.5473,
+     5.641,
+     5.6098,
+     5.3129
+    ]
+   },
+   "control": {
+    "wall": [
+     15.5727,
+     15.6823,
+     15.5086,
+     15.8127,
+     15.8385,
+     16.0083,
+     15.1749
+    ],
+    "cpu": [
+     14.117,
+     14.296,
+     13.951,
+     14.156,
+     13.859,
+     14.186,
+     13.739
+    ],
+    "instr": [
+     124.3614,
+     124.7231,
+     124.7464,
+     124.1339,
+     124.4779,
+     123.9833,
+     124.0711
+    ],
+    "cycles": [
+     53.1749,
+     52.9073,
+     53.4754,
+     53.3478,
+     52.8644,
+     53.561,
+     53.1409
+    ],
+    "peak": [
+     5.6411,
+     5.7504,
+     5.7973,
+     5.7816,
+     5.6411,
+     5.7035,
+     5.8129
+    ]
+   }
+  },
+  "compile/nbody/debug": {
+   "base": {
+    "wall": [
+     6.824,
+     8.1317,
+     6.8041,
+     6.935,
+     7.5941,
+     7.1177,
+     6.6396
+    ],
+    "cpu": [
+     5.621,
+     6.573,
+     5.451,
+     5.519,
+     5.805,
+     5.544,
+     5.337
+    ],
+    "instr": [
+     56.8523,
+     57.2721,
+     56.9875,
+     56.5057,
+     56.7153,
+     56.558,
+     56.8194
+    ],
+    "cycles": [
+     21.153,
+     22.5919,
+     21.7381,
+     21.6848,
+     22.0756,
+     22.1366,
+     21.2872
+    ],
+    "peak": [
+     4.4536,
+     4.5629,
+     4.4379,
+     4.5629,
+     4.6098,
+     4.3598,
+     4.3754
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.7977,
+     6.7087,
+     6.6203,
+     6.6864,
+     6.2241,
+     7.1818,
+     6.461
+    ],
+    "cpu": [
+     5.212,
+     5.337,
+     5.05,
+     5.096,
+     4.804,
+     5.229,
+     4.939
+    ],
+    "instr": [
+     50.547,
+     50.6052,
+     50.2584,
+     49.9021,
+     50.0845,
+     49.9901,
+     50.2527
+    ],
+    "cycles": [
+     19.7804,
+     19.7199,
+     19.3079,
+     19.8959,
+     19.1676,
+     19.682,
+     19.9127
+    ],
+    "peak": [
+     4.4692,
+     4.5629,
+     4.5629,
+     4.5473,
+     4.5317,
+     4.4848,
+     4.5629
+    ]
+   },
+   "control": {
+    "wall": [
+     7.719,
+     7.3436,
+     6.6615,
+     7.4252,
+     7.0211,
+     6.7583,
+     7.3416
+    ],
+    "cpu": [
+     5.939,
+     6.021,
+     5.379,
+     5.722,
+     5.592,
+     5.351,
+     5.655
+    ],
+    "instr": [
+     57.2781,
+     57.455,
+     56.726,
+     56.6681,
+     56.6453,
+     56.4856,
+     56.6555
+    ],
+    "cycles": [
+     22.4334,
+     22.3084,
+     20.9077,
+     21.7608,
+     21.9573,
+     21.3903,
+     21.49
+    ],
+    "peak": [
+     4.6098,
+     4.4536,
+     4.5473,
+     4.5317,
+     4.4379,
+     4.5317,
+     4.4692
+    ]
+   }
+  },
+  "compile/nbody/release": {
+   "base": {
+    "wall": [
+     24.9387,
+     27.2702,
+     24.6633,
+     24.6685,
+     25.3831,
+     25.2835,
+     24.8961
+    ],
+    "cpu": [
+     23.128,
+     25.72,
+     23.129,
+     23.077,
+     23.568,
+     23.479,
+     22.928
+    ],
+    "instr": [
+     266.5175,
+     266.1095,
+     266.2493,
+     266.3349,
+     265.8356,
+     266.2779,
+     266.6068
+    ],
+    "cycles": [
+     87.7543,
+     89.1843,
+     87.7996,
+     87.1357,
+     88.8346,
+     88.747,
+     87.4029
+    ],
+    "peak": [
+     6.2817,
+     6.2036,
+     6.2036,
+     6.1567,
+     6.2504,
+     6.5473,
+     6.5942
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     20.915,
+     21.3728,
+     22.574,
+     21.1235,
+     20.7563,
+     21.4785,
+     21.0039
+    ],
+    "cpu": [
+     19.3,
+     19.884,
+     20.885,
+     19.33,
+     18.76,
+     19.469,
+     19.31
+    ],
+    "instr": [
+     219.1675,
+     219.4168,
+     219.756,
+     219.3068,
+     219.2387,
+     219.0392,
+     219.0064
+    ],
+    "cycles": [
+     72.908,
+     73.1812,
+     73.9306,
+     72.9608,
+     72.0227,
+     73.4558,
+     73.0078
+    ],
+    "peak": [
+     6.0317,
+     6.4223,
+     6.3598,
+     6.266,
+     6.0629,
+     6.3286,
+     6.3754
+    ]
+   },
+   "control": {
+    "wall": [
+     25.0492,
+     26.7738,
+     24.1703,
+     25.4036,
+     25.1865,
+     24.7393,
+     25.9605
+    ],
+    "cpu": [
+     23.504,
+     25.32,
+     22.77,
+     23.633,
+     23.47,
+     22.861,
+     23.813
+    ],
+    "instr": [
+     266.4966,
+     266.0128,
+     266.539,
+     266.3188,
+     266.1777,
+     266.3684,
+     266.3958
+    ],
+    "cycles": [
+     88.7723,
+     88.7654,
+     86.7572,
+     89.0326,
+     88.3607,
+     87.4851,
+     88.9005
+    ],
+    "peak": [
+     6.5786,
+     6.1567,
+     6.2504,
+     6.5629,
+     6.2661,
+     6.5942,
+     6.5004
+    ]
+   }
+  },
+  "compile/perm/debug": {
+   "base": {
+    "wall": [
+     6.4424,
+     6.2049,
+     6.9394,
+     6.165,
+     5.9523,
+     6.847,
+     6.0353
+    ],
+    "cpu": [
+     4.898,
+     5.109,
+     5.365,
+     4.688,
+     4.544,
+     5.023,
+     4.61
+    ],
+    "instr": [
+     46.0555,
+     46.2025,
+     46.4493,
+     45.7945,
+     45.8667,
+     46.1224,
+     45.7136
+    ],
+    "cycles": [
+     18.47,
+     18.466,
+     19.775,
+     18.4755,
+     18.2577,
+     18.888,
+     18.5706
+    ],
+    "peak": [
+     4.3129,
+     4.4692,
+     4.3598,
+     4.2973,
+     4.2973,
+     4.3754,
+     4.2973
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.3547,
+     5.9433,
+     6.0078,
+     6.4094,
+     5.9798,
+     5.5742,
+     6.7551
+    ],
+    "cpu": [
+     4.586,
+     4.721,
+     4.46,
+     4.457,
+     4.404,
+     4.133,
+     4.543
+    ],
+    "instr": [
+     41.972,
+     42.0221,
+     41.7097,
+     41.8581,
+     41.7036,
+     41.671,
+     41.5995
+    ],
+    "cycles": [
+     17.3229,
+     17.1116,
+     16.9088,
+     17.0307,
+     17.6529,
+     16.4194,
+     17.3601
+    ],
+    "peak": [
+     4.2973,
+     4.3754,
+     4.1098,
+     4.3754,
+     4.3286,
+     4.3442,
+     4.3754
+    ]
+   },
+   "control": {
+    "wall": [
+     6.1908,
+     6.9997,
+     6.225,
+     5.865,
+     6.8687,
+     6.1421,
+     6.1865
+    ],
+    "cpu": [
+     4.807,
+     5.535,
+     4.802,
+     4.478,
+     5.003,
+     4.666,
+     4.61
+    ],
+    "instr": [
+     45.8837,
+     46.6033,
+     46.0511,
+     45.6702,
+     46.1391,
+     45.8989,
+     45.8838
+    ],
+    "cycles": [
+     18.121,
+     19.4338,
+     18.7049,
+     18.0244,
+     18.8148,
+     18.6591,
+     18.285
+    ],
+    "peak": [
+     4.3754,
+     4.4067,
+     4.4223,
+     4.3754,
+     4.4848,
+     4.4223,
+     4.2973
+    ]
+   }
+  },
+  "compile/perm/release": {
+   "base": {
+    "wall": [
+     18.0448,
+     18.1709,
+     17.487,
+     17.821,
+     17.2931,
+     19.744,
+     17.1829
+    ],
+    "cpu": [
+     16.312,
+     17.022,
+     15.858,
+     16.184,
+     15.566,
+     17.896,
+     15.681
+    ],
+    "instr": [
+     137.2835,
+     137.8566,
+     137.7136,
+     137.7629,
+     137.7642,
+     137.7101,
+     137.492
+    ],
+    "cycles": [
+     61.4833,
+     60.7467,
+     61.4004,
+     61.0113,
+     60.1437,
+     62.7457,
+     60.9026
+    ],
+    "peak": [
+     5.5942,
+     5.9067,
+     5.9223,
+     5.9066,
+     5.8598,
+     5.6723,
+     5.8442
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     16.075,
+     16.8628,
+     15.7354,
+     15.6147,
+     15.8863,
+     15.1187,
+     15.4432
+    ],
+    "cpu": [
+     14.232,
+     15.371,
+     13.863,
+     13.832,
+     14.081,
+     13.554,
+     13.738
+    ],
+    "instr": [
+     113.9288,
+     113.9291,
+     114.0732,
+     114.0071,
+     113.7601,
+     113.9951,
+     113.8343
+    ],
+    "cycles": [
+     53.7276,
+     53.2998,
+     52.6821,
+     53.3545,
+     53.325,
+     52.4065,
+     53.3043
+    ],
+    "peak": [
+     5.4692,
+     5.4692,
+     5.7817,
+     5.8442,
+     5.7817,
+     5.766,
+     5.4692
+    ]
+   },
+   "control": {
+    "wall": [
+     17.4083,
+     19.2872,
+     17.2715,
+     17.0749,
+     18.1034,
+     17.7656,
+     16.9615
+    ],
+    "cpu": [
+     15.902,
+     17.968,
+     15.757,
+     15.498,
+     16.355,
+     16.088,
+     15.462
+    ],
+    "instr": [
+     137.6976,
+     137.7848,
+     137.6389,
+     137.4085,
+     137.6336,
+     137.7734,
+     137.6291
+    ],
+    "cycles": [
+     60.3182,
+     61.3171,
+     60.6123,
+     59.7142,
+     61.6451,
+     61.3791,
+     59.8044
+    ],
+    "peak": [
+     5.7817,
+     6.0785,
+     5.8911,
+     5.9067,
+     5.8442,
+     6.0629,
+     6.0629
+    ]
+   }
+  },
+  "compile/mandel/debug": {
+   "base": {
+    "wall": [
+     6.4221,
+     6.3317,
+     6.0535,
+     6.547,
+     6.405,
+     6.5949,
+     6.4509
+    ],
+    "cpu": [
+     4.937,
+     5.212,
+     4.69,
+     4.809,
+     4.987,
+     5.079,
+     4.839
+    ],
+    "instr": [
+     46.3371,
+     46.071,
+     46.5693,
+     46.0679,
+     46.2073,
+     46.1604,
+     46.274
+    ],
+    "cycles": [
+     18.6574,
+     18.8579,
+     18.4071,
+     18.818,
+     19.2497,
+     19.3679,
+     18.5107
+    ],
+    "peak": [
+     4.2504,
+     4.2035,
+     4.3754,
+     4.2192,
+     4.2817,
+     4.2504,
+     4.1723
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     5.4815,
+     6.4739,
+     5.8114,
+     5.8016,
+     6.3336,
+     6.3985,
+     5.5905
+    ],
+    "cpu": [
+     4.236,
+     5.07,
+     4.3,
+     4.398,
+     4.729,
+     4.647,
+     4.173
+    ],
+    "instr": [
+     41.8232,
+     41.88,
+     42.2423,
+     41.8052,
+     42.0514,
+     41.8578,
+     41.6891
+    ],
+    "cycles": [
+     16.5839,
+     17.7276,
+     17.0796,
+     16.7745,
+     17.6609,
+     17.6808,
+     16.8182
+    ],
+    "peak": [
+     4.0004,
+     4.0004,
+     4.2817,
+     4.0161,
+     4.2348,
+     4.2504,
+     4.0161
+    ]
+   },
+   "control": {
+    "wall": [
+     6.2923,
+     6.2034,
+     6.0408,
+     6.247,
+     5.8539,
+     7.2578,
+     5.9965
+    ],
+    "cpu": [
+     4.88,
+     5.16,
+     4.635,
+     4.764,
+     4.693,
+     5.498,
+     4.659
+    ],
+    "instr": [
+     46.2977,
+     46.1954,
+     46.4401,
+     46.1005,
+     46.1481,
+     46.3404,
+     45.9262
+    ],
+    "cycles": [
+     18.6677,
+     18.6697,
+     18.6091,
+     19.1151,
+     18.7903,
+     19.8546,
+     18.6674
+    ],
+    "peak": [
+     4.3129,
+     4.2817,
+     4.2817,
+     4.3442,
+     4.3129,
+     4.3598,
+     4.266
+    ]
+   }
+  },
+  "compile/mandel/release": {
+   "base": {
+    "wall": [
+     11.1162,
+     10.7378,
+     10.2175,
+     10.9946,
+     11.1443,
+     10.4562,
+     10.498
+    ],
+    "cpu": [
+     9.46,
+     9.596,
+     8.831,
+     9.469,
+     9.713,
+     8.916,
+     8.952
+    ],
+    "instr": [
+     77.9592,
+     78.2598,
+     78.3176,
+     78.2698,
+     78.4874,
+     78.2817,
+     78
+    ],
+    "cycles": [
+     35.8594,
+     35.6547,
+     34.0578,
+     36.0758,
+     35.8088,
+     35.2401,
+     35.5152
+    ],
+    "peak": [
+     4.9848,
+     5.0004,
+     5.1879,
+     5.1879,
+     5.1723,
+     5.1723,
+     5.0004
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     9.7012,
+     10.035,
+     9.7678,
+     9.7135,
+     10.525,
+     9.9288,
+     9.2158
+    ],
+    "cpu": [
+     8.223,
+     8.708,
+     8.162,
+     8.205,
+     8.958,
+     8.282,
+     7.793
+    ],
+    "instr": [
+     69.5266,
+     69.5875,
+     69.7047,
+     70.0271,
+     69.6391,
+     69.6747,
+     70.015
+    ],
+    "cycles": [
+     31.3267,
+     32.5072,
+     32.1134,
+     31.1621,
+     33.0049,
+     32.6277,
+     31.1207
+    ],
+    "peak": [
+     4.7817,
+     5.0473,
+     4.7973,
+     5.0004,
+     5.0473,
+     5.0786,
+     5.0317
+    ]
+   },
+   "control": {
+    "wall": [
+     10.7775,
+     10.635,
+     11.323,
+     10.6605,
+     10.674,
+     10.711,
+     10.2387
+    ],
+    "cpu": [
+     9.346,
+     9.583,
+     9.257,
+     9.216,
+     9.188,
+     9.158,
+     8.858
+    ],
+    "instr": [
+     78.3731,
+     78.7068,
+     77.9101,
+     78.3368,
+     78.4269,
+     78.1348,
+     78.1856
+    ],
+    "cycles": [
+     35.3516,
+     35.2389,
+     35.296,
+     35.3771,
+     35.2287,
+     36.3384,
+     35.543
+    ],
+    "peak": [
+     5.0942,
+     5.1879,
+     5.1254,
+     5.0473,
+     5.0317,
+     5.266,
+     5.2973
+    ]
+   }
+  },
+  "compile/sha256/debug": {
+   "base": {
+    "wall": [
+     9.185,
+     7.406,
+     7.3192,
+     7.1993,
+     7.5672,
+     7.6216,
+     7.0305
+    ],
+    "cpu": [
+     5.904,
+     6.295,
+     5.862,
+     5.836,
+     6.224,
+     5.959,
+     5.724
+    ],
+    "instr": [
+     60.0881,
+     60.1534,
+     59.9794,
+     59.5838,
+     59.8439,
+     59.7998,
+     59.9533
+    ],
+    "cycles": [
+     22.5157,
+     22.9096,
+     22.8619,
+     22.2559,
+     23.2819,
+     23.2384,
+     22.3316
+    ],
+    "peak": [
+     4.6411,
+     4.3754,
+     4.516,
+     4.6879,
+     4.6254,
+     4.6098,
+     4.5473
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.9628,
+     7.0806,
+     6.9153,
+     6.7599,
+     6.9646,
+     6.9851,
+     6.6063
+    ],
+    "cpu": [
+     5.415,
+     5.827,
+     5.352,
+     5.198,
+     5.59,
+     5.28,
+     5.156
+    ],
+    "instr": [
+     52.5627,
+     52.7206,
+     52.3268,
+     51.846,
+     52.1108,
+     52.069,
+     52.2741
+    ],
+    "cycles": [
+     20.6745,
+     21.0978,
+     20.1637,
+     20.7011,
+     20.5888,
+     20.9242,
+     20.5115
+    ],
+    "peak": [
+     4.6879,
+     4.6411,
+     4.4067,
+     4.6098,
+     4.4223,
+     4.6098,
+     4.7035
+    ]
+   },
+   "control": {
+    "wall": [
+     7.5447,
+     7.4677,
+     7.0869,
+     7.5554,
+     7.6955,
+     7.238,
+     7.0916
+    ],
+    "cpu": [
+     5.996,
+     6.323,
+     5.727,
+     5.952,
+     6.387,
+     5.865,
+     5.576
+    ],
+    "instr": [
+     60.4262,
+     60.5149,
+     60.2068,
+     59.9235,
+     60.1127,
+     59.9231,
+     59.7502
+    ],
+    "cycles": [
+     23.1702,
+     23.6709,
+     22.2426,
+     22.6287,
+     23.5846,
+     22.7697,
+     22.4108
+    ],
+    "peak": [
+     4.7036,
+     4.6879,
+     4.7504,
+     4.5785,
+     4.8598,
+     4.7036,
+     4.6254
+    ]
+   }
+  },
+  "compile/sha256/release": {
+   "base": {
+    "wall": [
+     31.7411,
+     34.7362,
+     32.4031,
+     31.5555,
+     33.9099,
+     32.409,
+     31.6265
+    ],
+    "cpu": [
+     30.038,
+     33.201,
+     30.717,
+     29.938,
+     32.303,
+     30.628,
+     30.024
+    ],
+    "instr": [
+     335.0117,
+     334.6037,
+     335.4647,
+     334.8103,
+     334.6776,
+     334.6379,
+     334.598
+    ],
+    "cycles": [
+     113.9406,
+     116.3565,
+     114.8141,
+     113.5518,
+     116.3012,
+     115.0099,
+     113.5235
+    ],
+    "peak": [
+     6.766,
+     6.766,
+     7.1098,
+     7.1411,
+     7.1411,
+     6.8442,
+     6.7973
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     26.0995,
+     26.1408,
+     26.2348,
+     25.7345,
+     26.9358,
+     26.4801,
+     26.2678
+    ],
+    "cpu": [
+     24.331,
+     24.578,
+     24.285,
+     24.045,
+     25.325,
+     24.491,
+     24.408
+    ],
+    "instr": [
+     262.3102,
+     262.9276,
+     262.5716,
+     262.3705,
+     262.2845,
+     262.2269,
+     262.2742
+    ],
+    "cycles": [
+     91.6218,
+     92.1405,
+     91.6919,
+     91.9442,
+     91.9746,
+     92.5978,
+     92.132
+    ],
+    "peak": [
+     6.6879,
+     6.9535,
+     6.8754,
+     6.9223,
+     6.8754,
+     7.0785,
+     6.7035
+    ]
+   },
+   "control": {
+    "wall": [
+     31.9848,
+     35.4035,
+     31.1193,
+     33.0924,
+     33.923,
+     31.6733,
+     32.4109
+    ],
+    "cpu": [
+     30.353,
+     33.426,
+     29.697,
+     30.352,
+     32.397,
+     30.069,
+     30.646
+    ],
+    "instr": [
+     334.5291,
+     335.3233,
+     335.2473,
+     334.8458,
+     334.7032,
+     335.1038,
+     334.7772
+    ],
+    "cycles": [
+     114.6906,
+     116.0677,
+     113.5388,
+     115.5195,
+     115.7147,
+     114.1619,
+     115.3387
+    ],
+    "peak": [
+     7.1567,
+     7.2036,
+     6.9535,
+     7.1879,
+     6.8129,
+     7.2036,
+     7.2035
+    ]
+   }
+  },
+  "compile/lz/debug": {
+   "base": {
+    "wall": [
+     7.3791,
+     7.2672,
+     7.5234,
+     7.4928,
+     7.4014,
+     7.6686,
+     7.1294
+    ],
+    "cpu": [
+     5.904,
+     5.934,
+     6,
+     5.826,
+     6.123,
+     5.959,
+     5.67
+    ],
+    "instr": [
+     58.7868,
+     58.7818,
+     58.7165,
+     58.437,
+     57.88,
+     58.2526,
+     58.0774
+    ],
+    "cycles": [
+     22.9408,
+     22.364,
+     22.5713,
+     23.2635,
+     22.5252,
+     22.9157,
+     22.8297
+    ],
+    "peak": [
+     4.6879,
+     4.3129,
+     4.6567,
+     4.6723,
+     4.5473,
+     4.641,
+     4.5317
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     7.3815,
+     6.9283,
+     6.3172,
+     7.5935,
+     6.9013,
+     6.6729,
+     7.1605
+    ],
+    "cpu": [
+     5.56,
+     5.398,
+     5.099,
+     5.489,
+     5.433,
+     4.974,
+     5.373
+    ],
+    "instr": [
+     50.8976,
+     51.075,
+     51.0474,
+     50.589,
+     50.8318,
+     50.4859,
+     51.0367
+    ],
+    "cycles": [
+     20.6564,
+     20.6489,
+     19.8379,
+     20.7056,
+     20.6616,
+     19.7708,
+     20.2867
+    ],
+    "peak": [
+     4.3286,
+     4.5785,
+     4.5786,
+     4.4067,
+     4.6098,
+     4.5942,
+     4.6254
+    ]
+   },
+   "control": {
+    "wall": [
+     7.2887,
+     7.7811,
+     7.1214,
+     7.143,
+     7.9999,
+     7.3383,
+     6.9055
+    ],
+    "cpu": [
+     5.93,
+     6.182,
+     5.723,
+     5.833,
+     6.4,
+     5.854,
+     5.537
+    ],
+    "instr": [
+     58.3905,
+     59.0165,
+     58.6238,
+     58.267,
+     58.2642,
+     58.0828,
+     58.2326
+    ],
+    "cycles": [
+     22.3615,
+     23.3058,
+     22.6918,
+     22.6745,
+     23.6024,
+     22.8663,
+     21.9682
+    ],
+    "peak": [
+     4.6723,
+     4.6723,
+     4.8442,
+     4.5942,
+     4.5473,
+     4.6254,
+     4.8442
+    ]
+   }
+  },
+  "compile/lz/release": {
+   "base": {
+    "wall": [
+     22.2588,
+     20.9805,
+     20.9944,
+     21.5091,
+     22.195,
+     21.8783,
+     21.4528
+    ],
+    "cpu": [
+     20.236,
+     19.629,
+     19.416,
+     19.852,
+     20.752,
+     20.089,
+     19.841
+    ],
+    "instr": [
+     171.4498,
+     171.1805,
+     171.2173,
+     171.2845,
+     171.2186,
+     171.6965,
+     171.4358
+    ],
+    "cycles": [
+     75.3163,
+     73.7887,
+     74.7977,
+     74.805,
+     74.554,
+     75.7242,
+     74.6085
+    ],
+    "peak": [
+     6.5161,
+     6.2036,
+     6.2817,
+     6.2504,
+     6.2348,
+     6.6098,
+     6.2192
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     20.0767,
+     18.4315,
+     17.6079,
+     18.5405,
+     19.7537,
+     20.0028,
+     18.3042
+    ],
+    "cpu": [
+     18.045,
+     16.704,
+     16.081,
+     16.694,
+     18.322,
+     16.196,
+     16.548
+    ],
+    "instr": [
+     136.2866,
+     136.3779,
+     136.4449,
+     136.5797,
+     136.6754,
+     136.3691,
+     136.4333
+    ],
+    "cycles": [
+     64.1127,
+     62.8993,
+     61.3648,
+     63.0048,
+     63.4002,
+     62.1223,
+     62.7989
+    ],
+    "peak": [
+     6.2973,
+     6.2817,
+     6.3442,
+     6.1879,
+     6.2035,
+     5.8754,
+     5.9223
+    ]
+   },
+   "control": {
+    "wall": [
+     20.9021,
+     21.9806,
+     21.3165,
+     21.3016,
+     22.9824,
+     21.5885,
+     20.6117
+    ],
+    "cpu": [
+     19.491,
+     20.124,
+     19.656,
+     19.367,
+     21.622,
+     19.89,
+     18.998
+    ],
+    "instr": [
+     171.1622,
+     171.3316,
+     170.98,
+     171.6075,
+     171.5084,
+     171.2737,
+     171.3034
+    ],
+    "cycles": [
+     73.8033,
+     75.5354,
+     74.1706,
+     74.1883,
+     75.6983,
+     74.736,
+     73.3487
+    ],
+    "peak": [
+     6.4223,
+     6.6723,
+     6.4379,
+     6.3598,
+     6.266,
+     6.2661,
+     6.4848
+    ]
+   }
+  },
+  "compile/interp/debug": {
+   "base": {
+    "wall": [
+     9.627,
+     6.8904,
+     6.3898,
+     7.1541,
+     7.3315,
+     6.9004,
+     6.7183
+    ],
+    "cpu": [
+     5.631,
+     5.404,
+     5.029,
+     5.539,
+     6.052,
+     5.107,
+     5.416
+    ],
+    "instr": [
+     51.5274,
+     51.7921,
+     51.5381,
+     51.2896,
+     51.1298,
+     51.3134,
+     51.5061
+    ],
+    "cycles": [
+     21.5222,
+     20.5666,
+     19.6909,
+     20.8736,
+     21.3449,
+     19.9024,
+     20.3449
+    ],
+    "peak": [
+     4.2348,
+     4.5942,
+     4.266,
+     4.5004,
+     4.5161,
+     4.5942,
+     4.4692
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.7251,
+     6.5008,
+     6.1913,
+     5.9538,
+     6.914,
+     6.1894,
+     5.7866
+    ],
+    "cpu": [
+     4.918,
+     4.887,
+     4.635,
+     4.51,
+     5.47,
+     4.574,
+     4.545
+    ],
+    "instr": [
+     46.1541,
+     46.7406,
+     45.8858,
+     45.7194,
+     46.1088,
+     45.9477,
+     46.0608
+    ],
+    "cycles": [
+     18.6677,
+     19.1842,
+     18.4048,
+     18.132,
+     19.4578,
+     18.469,
+     18.1678
+    ],
+    "peak": [
+     4.2192,
+     4.4692,
+     4.5317,
+     4.2348,
+     4.4692,
+     4.4848,
+     4.4848
+    ]
+   },
+   "control": {
+    "wall": [
+     7.0491,
+     6.4981,
+     6.5232,
+     6.6013,
+     7.7097,
+     7.1166,
+     6.4503
+    ],
+    "cpu": [
+     5.407,
+     5.222,
+     5.121,
+     5.124,
+     6.311,
+     5.407,
+     5.156
+    ],
+    "instr": [
+     51.5867,
+     51.7428,
+     51.4663,
+     51.2255,
+     51.1278,
+     51.4532,
+     51.5205
+    ],
+    "cycles": [
+     20.487,
+     20.4487,
+     20.0794,
+     20.1783,
+     21.547,
+     20.3043,
+     20.5564
+    ],
+    "peak": [
+     4.5317,
+     4.5317,
+     4.3129,
+     4.3129,
+     4.3129,
+     4.3129,
+     4.4379
+    ]
+   }
+  },
+  "compile/interp/release": {
+   "base": {
+    "wall": [
+     12.2995,
+     11.9695,
+     11.2787,
+     12.2066,
+     12.4379,
+     11.8445,
+     11.5225
+    ],
+    "cpu": [
+     10.641,
+     10.463,
+     9.922,
+     10.502,
+     11.129,
+     10.149,
+     9.971
+    ],
+    "instr": [
+     90.7425,
+     90.8605,
+     90.7421,
+     90.9297,
+     90.6805,
+     91.0686,
+     90.7342
+    ],
+    "cycles": [
+     40.4928,
+     40.0144,
+     38.0513,
+     40.2645,
+     40.1902,
+     38.9896,
+     40.2417
+    ],
+    "peak": [
+     5.3911,
+     5.391,
+     5.5786,
+     5.6411,
+     5.3911,
+     5.3911,
+     5.6098
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     10.4824,
+     10.6528,
+     10.1684,
+     10.228,
+     11.3307,
+     10.5198,
+     10.2634
+    ],
+    "cpu": [
+     8.975,
+     8.973,
+     8.671,
+     8.641,
+     9.809,
+     8.793,
+     8.557
+    ],
+    "instr": [
+     77.3528,
+     77.2523,
+     77.1759,
+     77.2817,
+     77.3482,
+     77.1493,
+     77.349
+    ],
+    "cycles": [
+     33.7917,
+     34.6597,
+     33.5982,
+     33.6493,
+     34.7808,
+     34.4623,
+     33.551
+    ],
+    "peak": [
+     5.4692,
+     5.4848,
+     5.5317,
+     5.4536,
+     5.4692,
+     5.2504,
+     5.4535
+    ]
+   },
+   "control": {
+    "wall": [
+     11.885,
+     11.6718,
+     11.7863,
+     11.7503,
+     12.6218,
+     11.8721,
+     11.4066
+    ],
+    "cpu": [
+     10.479,
+     10.099,
+     10.186,
+     10.29,
+     11.411,
+     10.347,
+     9.924
+    ],
+    "instr": [
+     90.8601,
+     90.9309,
+     90.4286,
+     90.6053,
+     90.9947,
+     90.8683,
+     90.6436
+    ],
+    "cycles": [
+     39.719,
+     38.657,
+     39.3036,
+     39.5228,
+     40.3239,
+     40.3589,
+     39.2433
+    ],
+    "peak": [
+     5.5473,
+     5.4536,
+     5.2348,
+     5.7661,
+     5.3754,
+     5.5004,
+     5.3754
+    ]
+   }
+  },
+  "compile/matmul/debug": {
+   "base": {
+    "wall": [
+     6.6568,
+     6.9255,
+     6.4745,
+     6.3582,
+     6.5896,
+     6.9361,
+     6.3031
+    ],
+    "cpu": [
+     5.283,
+     5.422,
+     5.084,
+     4.943,
+     5.479,
+     5.319,
+     4.925
+    ],
+    "instr": [
+     51.8053,
+     52.4169,
+     51.6879,
+     51.515,
+     51.571,
+     51.6413,
+     51.7382
+    ],
+    "cycles": [
+     19.9259,
+     20.3522,
+     19.8192,
+     19.886,
+     19.7515,
+     20.9082,
+     19.699
+    ],
+    "peak": [
+     4.4535,
+     4.5629,
+     4.2348,
+     4.516,
+     4.2504,
+     4.5473,
+     4.4223
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.2376,
+     6.112,
+     6.4364,
+     6.2424,
+     6.2181,
+     6.4285,
+     6.1451
+    ],
+    "cpu": [
+     4.801,
+     4.699,
+     4.771,
+     4.649,
+     5.118,
+     4.579,
+     4.658
+    ],
+    "instr": [
+     46.5424,
+     46.6855,
+     46.0855,
+     46.0313,
+     46.2416,
+     46.1751,
+     46.1408
+    ],
+    "cycles": [
+     18.7104,
+     18.4971,
+     18.0125,
+     18.3613,
+     18.5176,
+     18.5122,
+     18.4865
+    ],
+    "peak": [
+     4.5161,
+     4.5161,
+     4.4692,
+     4.5161,
+     4.4692,
+     4.4848,
+     4.4848
+    ]
+   },
+   "control": {
+    "wall": [
+     6.7915,
+     6.6901,
+     6.3162,
+     6.89,
+     6.9058,
+     6.6503,
+     6.5829
+    ],
+    "cpu": [
+     5.35,
+     5.331,
+     4.996,
+     5.221,
+     5.688,
+     5.143,
+     4.98
+    ],
+    "instr": [
+     51.8378,
+     52.0644,
+     51.5834,
+     51.4446,
+     51.4945,
+     51.3913,
+     51.4851
+    ],
+    "cycles": [
+     20.2101,
+     20.8208,
+     19.4936,
+     19.9227,
+     20.5212,
+     20.0709,
+     19.9295
+    ],
+    "peak": [
+     4.4379,
+     4.6098,
+     4.4692,
+     4.4848,
+     4.5004,
+     4.3754,
+     4.3129
+    ]
+   }
+  },
+  "compile/matmul/release": {
+   "base": {
+    "wall": [
+     17.2957,
+     17.8633,
+     17.6344,
+     17.4261,
+     17.6724,
+     18.243,
+     17.0419
+    ],
+    "cpu": [
+     15.803,
+     16.236,
+     16.01,
+     15.821,
+     16.403,
+     16.277,
+     15.446
+    ],
+    "instr": [
+     149.5476,
+     149.3452,
+     149.6123,
+     149.9734,
+     149.3053,
+     150.017,
+     149.5708
+    ],
+    "cycles": [
+     59.9061,
+     61.2392,
+     60.3272,
+     60.2548,
+     61.6494,
+     61.5721,
+     59.2799
+    ],
+    "peak": [
+     5.8598,
+     5.8598,
+     5.8129,
+     6.1567,
+     5.8598,
+     6.1411,
+     5.8285
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     15.6558,
+     15.3435,
+     15.4478,
+     15.2114,
+     15.4997,
+     16.0701,
+     16.0508
+    ],
+    "cpu": [
+     13.785,
+     13.365,
+     13.714,
+     13.618,
+     14.197,
+     13.91,
+     13.664
+    ],
+    "instr": [
+     121.4847,
+     121.7553,
+     121.9256,
+     121.904,
+     122.1134,
+     122.0099,
+     121.9376
+    ],
+    "cycles": [
+     51.8861,
+     51.203,
+     51.7744,
+     51.558,
+     52.0731,
+     52.7068,
+     51.559
+    ],
+    "peak": [
+     5.9692,
+     6.0317,
+     6.0161,
+     5.9848,
+     5.9535,
+     5.9848,
+     5.8598
+    ]
+   },
+   "control": {
+    "wall": [
+     17.6864,
+     17.6152,
+     16.9104,
+     17.8661,
+     17.4306,
+     17.3309,
+     18.8083
+    ],
+    "cpu": [
+     16.192,
+     16.1,
+     15.415,
+     16.198,
+     16.166,
+     15.584,
+     16.738
+    ],
+    "instr": [
+     149.7627,
+     149.3773,
+     149.3941,
+     149.2508,
+     149.6245,
+     149.583,
+     149.6546
+    ],
+    "cycles": [
+     61.0857,
+     60.8211,
+     59.4477,
+     61.2351,
+     61.4716,
+     60.2093,
+     61.429
+    ],
+    "peak": [
+     6.0629,
+     5.6723,
+     6.0004,
+     5.7973,
+     6.0942,
+     6.0629,
+     5.8911
+    ]
+   }
+  },
+  "compile/sort/debug": {
+   "base": {
+    "wall": [
+     8.1167,
+     7.5788,
+     7.9653,
+     7.5652,
+     7.5363,
+     8.3375,
+     8.1485
+    ],
+    "cpu": [
+     6.261,
+     6.035,
+     6.361,
+     6.121,
+     6.089,
+     6.443,
+     6.547
+    ],
+    "instr": [
+     63.6791,
+     64.1288,
+     63.7111,
+     63.3938,
+     63.2848,
+     63.7827,
+     63.8028
+    ],
+    "cycles": [
+     23.8596,
+     23.579,
+     23.8308,
+     23.9568,
+     23.5299,
+     24.1002,
+     23.9942
+    ],
+    "peak": [
+     4.5473,
+     4.6567,
+     4.5004,
+     4.6723,
+     4.5629,
+     4.5473,
+     4.6567
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     8.5014,
+     6.9323,
+     6.9843,
+     7.4231,
+     7.1104,
+     7.2227,
+     7.5492
+    ],
+    "cpu": [
+     5.7,
+     5.419,
+     5.281,
+     5.584,
+     5.622,
+     5.67,
+     5.75
+    ],
+    "instr": [
+     55.1327,
+     55.1076,
+     54.9353,
+     54.8275,
+     54.5541,
+     54.7168,
+     55.0313
+    ],
+    "cycles": [
+     21.6012,
+     21.1627,
+     21.0383,
+     21.048,
+     21.6447,
+     21.019,
+     21.2336
+    ],
+    "peak": [
+     4.4067,
+     4.2973,
+     4.4379,
+     4.5785,
+     4.4692,
+     4.6567,
+     4.641
+    ]
+   },
+   "control": {
+    "wall": [
+     7.8965,
+     7.7034,
+     7.5272,
+     7.2205,
+     7.4839,
+     8.2205,
+     7.861
+    ],
+    "cpu": [
+     6.221,
+     6.188,
+     6.274,
+     5.857,
+     6.029,
+     6.587,
+     6.385
+    ],
+    "instr": [
+     64.0064,
+     64.4233,
+     63.9211,
+     63.5146,
+     63.4959,
+     63.5707,
+     63.5007
+    ],
+    "cycles": [
+     23.5101,
+     24.062,
+     23.9622,
+     23.2592,
+     23.8789,
+     24.2647,
+     23.5651
+    ],
+    "peak": [
+     4.6098,
+     4.6723,
+     4.6567,
+     4.6411,
+     4.3754,
+     4.5317,
+     4.6567
+    ]
+   }
+  },
+  "compile/sort/release": {
+   "base": {
+    "wall": [
+     29.562,
+     29.0636,
+     31.3431,
+     29.5266,
+     29.1515,
+     31.8315,
+     31.4263
+    ],
+    "cpu": [
+     27.966,
+     27.436,
+     29.826,
+     27.757,
+     27.535,
+     30.035,
+     29.501
+    ],
+    "instr": [
+     253.8087,
+     254.0409,
+     253.8432,
+     253.5824,
+     254.4525,
+     254.3745,
+     254.0041
+    ],
+    "cycles": [
+     105.561,
+     103.8183,
+     105.4034,
+     104.7959,
+     104.5951,
+     106.2556,
+     106.5896
+    ],
+    "peak": [
+     6.0942,
+     6.4223,
+     6.4535,
+     6.0942,
+     6.7973,
+     6.7817,
+     6.3911
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     25.0458,
+     24.8981,
+     24.7158,
+     25.2437,
+     24.9458,
+     25.0785,
+     26.324
+    ],
+    "cpu": [
+     23.179,
+     23.136,
+     23.34,
+     23.305,
+     23.114,
+     23.248,
+     24.106
+    ],
+    "instr": [
+     199.7921,
+     200.1089,
+     200.3801,
+     200.0729,
+     199.9234,
+     200.2221,
+     199.8889
+    ],
+    "cycles": [
+     87.3985,
+     87.9193,
+     86.5577,
+     87.7464,
+     87.8532,
+     87.006,
+     87.3961
+    ],
+    "peak": [
+     6.2973,
+     6.6254,
+     6.5629,
+     6.5786,
+     6.6098,
+     6.5785,
+     6.6098
+    ]
+   },
+   "control": {
+    "wall": [
+     29.3304,
+     31.8097,
+     31.4605,
+     29.2628,
+     29.792,
+     29.7447,
+     30.312
+    ],
+    "cpu": [
+     27.949,
+     29.063,
+     29.527,
+     27.652,
+     27.97,
+     28.239,
+     28.734
+    ],
+    "instr": [
+     254.1091,
+     254.1785,
+     254.0117,
+     254.0596,
+     253.836,
+     253.9611,
+     254.0109
+    ],
+    "cycles": [
+     104.6437,
+     106.4938,
+     104.8759,
+     104.2887,
+     105.4746,
+     105.918,
+     105.4773
+    ],
+    "peak": [
+     6.4848,
+     6.6411,
+     6.4848,
+     6.6567,
+     6.4848,
+     6.5473,
+     6.4692
+    ]
+   }
+  },
+  "compile/hashmap/debug": {
+   "base": {
+    "wall": [
+     8.017,
+     7.5732,
+     7.413,
+     8.1304,
+     7.4286,
+     7.6022,
+     8.6634
+    ],
+    "cpu": [
+     6.271,
+     6.1,
+     6.125,
+     6.202,
+     5.921,
+     6.367,
+     6.486
+    ],
+    "instr": [
+     59.8399,
+     59.8697,
+     59.6747,
+     59.6757,
+     59.2552,
+     59.2886,
+     59.5037
+    ],
+    "cycles": [
+     23.69,
+     23.2781,
+     22.5845,
+     23.3388,
+     23.1614,
+     23.4151,
+     23.9028
+    ],
+    "peak": [
+     4.6567,
+     4.5942,
+     4.5161,
+     4.6723,
+     4.6879,
+     4.5317,
+     4.5317
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     6.9178,
+     8.0788,
+     7.1031,
+     6.9654,
+     7.6752,
+     7.0845,
+     6.9955
+    ],
+    "cpu": [
+     5.342,
+     6.228,
+     5.67,
+     5.141,
+     5.707,
+     5.643,
+     5.27
+    ],
+    "instr": [
+     52.0927,
+     52.2058,
+     51.9808,
+     51.6942,
+     51.7914,
+     51.791,
+     51.7978
+    ],
+    "cycles": [
+     20.607,
+     22.131,
+     20.9118,
+     20.4454,
+     21.1783,
+     20.9622,
+     20.6382
+    ],
+    "peak": [
+     4.6098,
+     4.6567,
+     4.6098,
+     4.6567,
+     4.6098,
+     4.6098,
+     4.6411
+    ]
+   },
+   "control": {
+    "wall": [
+     7.5541,
+     7.6943,
+     7.6806,
+     7.2815,
+     7.2136,
+     8.1206,
+     7.2568
+    ],
+    "cpu": [
+     6.046,
+     6.072,
+     6.379,
+     5.946,
+     5.77,
+     6.565,
+     5.891
+    ],
+    "instr": [
+     59.8321,
+     60.1424,
+     59.8896,
+     59.5176,
+     59.4791,
+     59.4992,
+     59.0671
+    ],
+    "cycles": [
+     23.0732,
+     23.6625,
+     23.3911,
+     23.2196,
+     22.4778,
+     23.9397,
+     23.0744
+    ],
+    "peak": [
+     4.5786,
+     4.6567,
+     4.6879,
+     4.7348,
+     4.6411,
+     4.6723,
+     4.3598
+    ]
+   }
+  },
+  "compile/hashmap/release": {
+   "base": {
+    "wall": [
+     25.4484,
+     25.089,
+     25.5563,
+     25.6125,
+     25.0533,
+     26.1517,
+     26.1831
+    ],
+    "cpu": [
+     23.714,
+     23.423,
+     24.243,
+     23.712,
+     23.271,
+     24.73,
+     24.33
+    ],
+    "instr": [
+     206.7193,
+     206.6345,
+     206.7094,
+     206.3656,
+     206.9146,
+     206.7527,
+     206.4536
+    ],
+    "cycles": [
+     89.4676,
+     89.4025,
+     87.7917,
+     89.3921,
+     89.3853,
+     88.8735,
+     90.2028
+    ],
+    "peak": [
+     6.3442,
+     6.4223,
+     6.2973,
+     6.3754,
+     6.6879,
+     6.7504,
+     6.4379
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     21.3898,
+     21.7617,
+     22.507,
+     21.363,
+     22.0105,
+     22.8042,
+     21.2768
+    ],
+    "cpu": [
+     19.565,
+     19.954,
+     20.87,
+     19.624,
+     19.947,
+     21.163,
+     19.456
+    ],
+    "instr": [
+     167.2382,
+     167.1347,
+     167.0496,
+     167.1052,
+     166.7267,
+     166.9894,
+     167.157
+    ],
+    "cycles": [
+     74.3454,
+     75.2938,
+     74.7738,
+     74.5132,
+     75.0201,
+     75.6848,
+     74.2847
+    ],
+    "peak": [
+     6.5629,
+     6.5317,
+     6.2192,
+     6.4379,
+     6.5317,
+     6.516,
+     6.2192
+    ]
+   },
+   "control": {
+    "wall": [
+     25.281,
+     24.8728,
+     26.9047,
+     25.9463,
+     24.5635,
+     26.5194,
+     26.9239
+    ],
+    "cpu": [
+     23.612,
+     23.27,
+     25.407,
+     24.191,
+     22.921,
+     24.926,
+     24.881
+    ],
+    "instr": [
+     206.7973,
+     206.6598,
+     206.7367,
+     206.48,
+     206.5484,
+     206.6996,
+     206.6517
+    ],
+    "cycles": [
+     89.1862,
+     87.7231,
+     88.8928,
+     89.9295,
+     87.8413,
+     89.7902,
+     90.0353
+    ],
+    "peak": [
+     6.6723,
+     6.3286,
+     6.6411,
+     6.6098,
+     6.3754,
+     6.516,
+     6.3286
+    ]
+   }
+  },
+  "compile/containers/debug": {
+   "base": {
+    "wall": [
+     57.3073,
+     56.1863,
+     64.8819,
+     59.4211,
+     55.0059,
+     62.8486,
+     56.6956
+    ],
+    "cpu": [
+     54.417,
+     53.334,
+     62.836,
+     52.979,
+     52.987,
+     61.396,
+     55.058
+    ],
+    "instr": [
+     684.3351,
+     685.9177,
+     685.2669,
+     685.8028,
+     684.4898,
+     685.8677,
+     685.6757
+    ],
+    "cycles": [
+     201.9768,
+     200.7668,
+     201.2934,
+     200.3633,
+     199.4152,
+     201.5041,
+     200.5212
+    ],
+    "peak": [
+     17.2817,
+     17.4223,
+     17.8442,
+     17.3754,
+     16.8754,
+     16.8754,
+     17.6879
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     41.4403,
+     40.5956,
+     44.3182,
+     42.7057,
+     41.0805,
+     46.1243,
+     44.1872
+    ],
+    "cpu": [
+     39.177,
+     38.702,
+     42.557,
+     40.772,
+     39.406,
+     42.271,
+     42.904
+    ],
+    "instr": [
+     490.4604,
+     490.925,
+     490.5415,
+     490.2577,
+     490.7979,
+     490.2044,
+     490.4398
+    ],
+    "cycles": [
+     146.9404,
+     146.1327,
+     145.8093,
+     148.4162,
+     146.4786,
+     147.424,
+     148.2162
+    ],
+    "peak": [
+     17.4067,
+     17.5473,
+     17.6411,
+     17.6567,
+     17.4536,
+     17.4067,
+     17.5161
+    ]
+   },
+   "control": {
+    "wall": [
+     62.7851,
+     55.0394,
+     59.2264,
+     54.9567,
+     54.8708,
+     62.1893,
+     54.7896
+    ],
+    "cpu": [
+     58.13,
+     53.13,
+     57.59,
+     52.904,
+     53.015,
+     60.672,
+     52.873
+    ],
+    "instr": [
+     686.3377,
+     684.6899,
+     686.2272,
+     685.198,
+     684.655,
+     684.8018,
+     684.4762
+    ],
+    "cycles": [
+     215.3027,
+     200.1648,
+     201.6231,
+     199.5152,
+     199.9628,
+     201.3897,
+     199.6691
+    ],
+    "peak": [
+     17.8442,
+     17.2973,
+     17.6723,
+     17.6567,
+     17.9067,
+     17.7035,
+     17.3285
+    ]
+   }
+  },
+  "compile/containers/release": {
+   "base": {
+    "wall": [
+     185.982,
+     182.6963,
+     214.3425,
+     185.6436,
+     175.3906,
+     178.6826,
+     192.1877
+    ],
+    "cpu": [
+     183.971,
+     180.683,
+     212.729,
+     183.7,
+     173.234,
+     176.403,
+     190.566
+    ],
+    "instr": [
+     1758.1432,
+     1758.977,
+     1758.1547,
+     1758.3389,
+     1757.9653,
+     1758.8583,
+     1758.8591
+    ],
+    "cycles": [
+     656.1803,
+     655.4863,
+     653.8231,
+     658.1792,
+     652.5991,
+     667.4882,
+     655.0291
+    ],
+    "peak": [
+     16.2504,
+     16.9379,
+     16.5161,
+     16.6098,
+     17.0317,
+     17.3755,
+     16.4067
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     153.8611,
+     135.1609,
+     164.9792,
+     154.2231,
+     135.5463,
+     137.4896,
+     141.7621
+    ],
+    "cpu": [
+     151.939,
+     133.131,
+     163.244,
+     152.21,
+     133.486,
+     135.3,
+     140.057
+    ],
+    "instr": [
+     1308.4579,
+     1309.3164,
+     1310.3175,
+     1309.4311,
+     1308.535,
+     1308.4761,
+     1308.5164
+    ],
+    "cycles": [
+     505.8938,
+     502.0155,
+     503.0491,
+     507.9305,
+     502.3522,
+     505.8903,
+     505.7768
+    ],
+    "peak": [
+     16.9848,
+     16.9692,
+     17.016,
+     16.3754,
+     16.7348,
+     17.016,
+     17.0473
+    ]
+   },
+   "control": {
+    "wall": [
+     174.1708,
+     184.911,
+     210.81,
+     175.9643,
+     174.0695,
+     175.5112,
+     175.5473
+    ],
+    "cpu": [
+     173.124,
+     182.483,
+     209.27,
+     174.46,
+     172.189,
+     173.816,
+     173.441
+    ],
+    "instr": [
+     1758.8542,
+     1760.2126,
+     1759.2798,
+     1758.9061,
+     1758.2317,
+     1761.9885,
+     1762.6659
+    ],
+    "cycles": [
+     651.3614,
+     678.1785,
+     653.6662,
+     654.1723,
+     651.1678,
+     653.9889,
+     654.6066
+    ],
+    "peak": [
+     16.8442,
+     16.9067,
+     17.0317,
+     16.8911,
+     16.1411,
+     16.766,
+     16.7504
+    ]
+   }
+  },
+  "compile/blake3/debug": {
+   "base": {
+    "wall": [
+     292.5368,
+     293.4681,
+     355.6675,
+     298.2953,
+     319.1872,
+     297.6233,
+     293.1381
+    ],
+    "cpu": [
+     283.649,
+     283.607,
+     349.162,
+     290.044,
+     311.82,
+     287.403,
+     284.372
+    ],
+    "instr": [
+     3990.3113,
+     3991.6768,
+     3992.6208,
+     3989.2905,
+     3989.8528,
+     3991.3967,
+     3989.938
+    ],
+    "cycles": [
+     1067.2337,
+     1065.6322,
+     1086.2666,
+     1086.7869,
+     1097.1592,
+     1085.5209,
+     1071.9876
+    ],
+    "peak": [
+     22.9379,
+     23.2817,
+     23.2817,
+     22.9848,
+     22.9536,
+     22.5629,
+     23.3442
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     279.767,
+     273.7561,
+     315.7663,
+     279.5614,
+     279.572,
+     276.9789,
+     274.0585
+    ],
+    "cpu": [
+     269.928,
+     264.343,
+     307.493,
+     269.286,
+     269.564,
+     267.711,
+     264.023
+    ],
+    "instr": [
+     2719.9161,
+     2721.71,
+     2722.2578,
+     2720.9121,
+     2719.279,
+     2720.5987,
+     2720.895
+    ],
+    "cycles": [
+     1009.1511,
+     996.978,
+     1041.044,
+     1017.1281,
+     1013.6202,
+     1010.3851,
+     996.9925
+    ],
+    "peak": [
+     23.2973,
+     23.2661,
+     23.9848,
+     23.2973,
+     23.188,
+     23.1723,
+     23.2504
+    ]
+   },
+   "control": {
+    "wall": [
+     296.6827,
+     312.5926,
+     304.6725,
+     293.9157,
+     303.2208,
+     331.828,
+     290.0608
+    ],
+    "cpu": [
+     287.144,
+     305.075,
+     297.436,
+     284.843,
+     293.795,
+     323.043,
+     281.268
+    ],
+    "instr": [
+     3989.3085,
+     3991.5265,
+     3991.5106,
+     3990.3581,
+     3990.3474,
+     3992.8987,
+     3991.0872
+    ],
+    "cycles": [
+     1084.7496,
+     1078.4429,
+     1081.7553,
+     1072.135,
+     1082.8119,
+     1130.1981,
+     1065.0017
+    ],
+    "peak": [
+     23.2192,
+     22.7973,
+     23.3286,
+     23.2036,
+     22.9848,
+     23.2192,
+     23.2973
+    ]
+   }
+  },
+  "compile/blake3/release": {
+   "base": {
+    "wall": [
+     199.7175,
+     193.786,
+     192.3374,
+     208.591,
+     201.738,
+     197.9443,
+     200.3901
+    ],
+    "cpu": [
+     192.812,
+     184.555,
+     182.929,
+     201.613,
+     189.903,
+     189.29,
+     192.79
+    ],
+    "instr": [
+     2359.2787,
+     2361.6219,
+     2359.935,
+     2358.9564,
+     2358.2957,
+     2357.7728,
+     2359.8905
+    ],
+    "cycles": [
+     696.646,
+     695.5455,
+     690.2975,
+     701.6627,
+     700.2134,
+     703.0405,
+     696.1182
+    ],
+    "peak": [
+     9.0473,
+     9.1098,
+     9.2035,
+     9.1098,
+     9.0629,
+     9.3129,
+     9.1098
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     155.493,
+     151.5629,
+     151.7998,
+     153.5804,
+     152.585,
+     155.2532,
+     151.4058
+    ],
+    "cpu": [
+     145.673,
+     143.155,
+     142.252,
+     143.417,
+     143.309,
+     145.513,
+     141.983
+    ],
+    "instr": [
+     1852.4672,
+     1852.3083,
+     1853.2655,
+     1851.6875,
+     1851.8201,
+     1852.6992,
+     1851.0819
+    ],
+    "cycles": [
+     545.2622,
+     540.7824,
+     537.941,
+     542.2256,
+     542.3243,
+     545.521,
+     537.6345
+    ],
+    "peak": [
+     8.9379,
+     9.2035,
+     9.2035,
+     9.0473,
+     9.016,
+     8.9067,
+     9.0004
+    ]
+   },
+   "control": {
+    "wall": [
+     210.4819,
+     200.2945,
+     191.7783,
+     201.357,
+     194.2095,
+     199.0715,
+     207.4918
+    ],
+    "cpu": [
+     202.747,
+     192.407,
+     182.828,
+     193.366,
+     184.816,
+     186.985,
+     199.361
+    ],
+    "instr": [
+     2361.2245,
+     2360.2283,
+     2359.6884,
+     2360.2599,
+     2358.4361,
+     2358.2598,
+     2359.1293
+    ],
+    "cycles": [
+     698.2982,
+     698.0501,
+     689.7794,
+     697.6996,
+     692.0873,
+     695.7253,
+     702.8098
+    ],
+    "peak": [
+     9.2504,
+     9.2504,
+     9.2817,
+     9.2973,
+     9.3129,
+     9.2973,
+     9.3598
+    ]
+   }
+  },
+  "compile/zig_lang/debug": {
+   "base": {
+    "wall": [
+     657.719,
+     693.0965,
+     680.9048,
+     660.2458,
+     689.258,
+     678.5825,
+     657.5255
+    ],
+    "cpu": [
+     654.297,
+     688.994,
+     670.431,
+     657.558,
+     686.214,
+     676.056,
+     654.353
+    ],
+    "instr": [
+     8443.844,
+     8443.8708,
+     8465.099,
+     8448.3091,
+     8444.3703,
+     8449.3415,
+     8442.81
+    ],
+    "cycles": [
+     2470.476,
+     2482.8936,
+     2497.9252,
+     2474.468,
+     2482.211,
+     2487.4198,
+     2466.6364
+    ],
+    "peak": [
+     128.2661,
+     124.563,
+     128.2974,
+     128.2661,
+     127.813,
+     124.563,
+     124.6411
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     560.247,
+     547.1684,
+     542.6427,
+     551.4006,
+     554.8548,
+     524.2705,
+     552.9713
+    ],
+    "cpu": [
+     556.529,
+     541.687,
+     538.448,
+     548.297,
+     552.89,
+     521.159,
+     549.674
+    ],
+    "instr": [
+     6415.2902,
+     6419.069,
+     6416.9112,
+     6421.9943,
+     6417.0733,
+     6421.9362,
+     6421.4684
+    ],
+    "cycles": [
+     1973.4167,
+     1963.7135,
+     1976.1541,
+     1965.0941,
+     1979.2979,
+     1961.5776,
+     1959.9441
+    ],
+    "peak": [
+     128.1724,
+     135.6724,
+     134.3911,
+     128.7974,
+     133.938,
+     128.5474,
+     128.0786
+    ]
+   },
+   "control": {
+    "wall": [
+     664.7412,
+     665.7217,
+     689.3021,
+     661.8495,
+     661.2031,
+     691.7706,
+     657.3169
+    ],
+    "cpu": [
+     663.001,
+     658.706,
+     684.991,
+     658.95,
+     656.767,
+     687.099,
+     654.137
+    ],
+    "instr": [
+     8446.1722,
+     8451.5049,
+     8451.6405,
+     8446.4311,
+     8442.6461,
+     8458.4931,
+     8442.5578
+    ],
+    "cycles": [
+     2497.0933,
+     2476.4604,
+     2474.8415,
+     2481.5583,
+     2472.5596,
+     2504.9074,
+     2462.3908
+    ],
+    "peak": [
+     133.2505,
+     124.7349,
+     124.5318,
+     133.8599,
+     124.2193,
+     129.1724,
+     126.6411
+    ]
+   }
+  },
+  "compile/zig_lang/release": {
+   "base": {
+    "wall": [
+     4012.2464,
+     4052.615,
+     3951.6274,
+     4149.9608,
+     3972.4552,
+     4035.0606,
+     4076.9211
+    ],
+    "cpu": [
+     4008.745,
+     4048.274,
+     3948.14,
+     4146.323,
+     3969.313,
+     4032.944,
+     4073.282
+    ],
+    "instr": [
+     40454.5275,
+     40435.4122,
+     40431.132,
+     40439.175,
+     40457.7612,
+     40452.9045,
+     40436.9745
+    ],
+    "cycles": [
+     14734.3878,
+     14759.2521,
+     14614.0264,
+     14668.8759,
+     14647.2798,
+     14721.4152,
+     14746.206
+    ],
+    "peak": [
+     190.7193,
+     192.5474,
+     187.7193,
+     188.9224,
+     189.7974,
+     195.063,
+     191.0318
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     3146.8626,
+     3136.7617,
+     3174.1929,
+     3139.5,
+     3141.2789,
+     3144.3679,
+     3125.525
+    ],
+    "cpu": [
+     3143.38,
+     3133.656,
+     3167.728,
+     3137.1,
+     3137.623,
+     3140.755,
+     3121.637
+    ],
+    "instr": [
+     30467.9248,
+     30455.2508,
+     30462.0538,
+     30456.2996,
+     30462.8351,
+     30460.5061,
+     30466.5786
+    ],
+    "cycles": [
+     11594.8196,
+     11539.6847,
+     11584.5609,
+     11571.9386,
+     11585.9922,
+     11602.2289,
+     11529.7615
+    ],
+    "peak": [
+     183.438,
+     185.1724,
+     191.4849,
+     185.938,
+     193.9069,
+     194.2662,
+     181.438
+    ]
+   },
+   "control": {
+    "wall": [
+     4007.0497,
+     3994.8499,
+     3922.9965,
+     3998.4128,
+     3958.675,
+     3965.0103,
+     4096.3002
+    ],
+    "cpu": [
+     4002.986,
+     3992.335,
+     3919.42,
+     3994.933,
+     3955.079,
+     3963.288,
+     4092.936
+    ],
+    "instr": [
+     40445.9327,
+     40421.9311,
+     40423.2217,
+     40440.2164,
+     40421.5786,
+     40442.5149,
+     40438.6694
+    ],
+    "cycles": [
+     14724.2741,
+     14657.9489,
+     14523.8989,
+     14666.8118,
+     14637.6246,
+     14625.8947,
+     14796.038
+    ],
+    "peak": [
+     193.5943,
+     186.2818,
+     184.8912,
+     194.063,
+     185.9224,
+     185.8287,
+     195.7193
+    ]
+   }
+  },
+  "compile/zig_collections/debug": {
+   "base": {
+    "wall": [
+     685.0096,
+     668.9525,
+     692.675,
+     671.4852,
+     688.2563,
+     697.7989,
+     708.74
+    ],
+    "cpu": [
+     682.271,
+     665.516,
+     688.804,
+     665.55,
+     685.392,
+     694.926,
+     705.844
+    ],
+    "instr": [
+     8491.0633,
+     8484.8698,
+     8483.3568,
+     8481.8764,
+     8498.3249,
+     8494.0264,
+     8484.2966
+    ],
+    "cycles": [
+     2499.0045,
+     2487.8609,
+     2489.0209,
+     2490.9483,
+     2509.7954,
+     2507.0941,
+     2536.7847
+    ],
+    "peak": [
+     124.2661,
+     127.8286,
+     124.1724,
+     128.1411,
+     127.6568,
+     128.1411,
+     130.2974
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     533.6415,
+     564.7981,
+     560.7566,
+     544.6422,
+     544.6787,
+     558.1547,
+     553.3247
+    ],
+    "cpu": [
+     529.333,
+     558.97,
+     554.951,
+     539.763,
+     543.108,
+     554.497,
+     550.481
+    ],
+    "instr": [
+     6449.8637,
+     6460.477,
+     6456.9663,
+     6454.3223,
+     6475.5246,
+     6461.3365,
+     6454.8139
+    ],
+    "cycles": [
+     1975.4716,
+     1978.2535,
+     1987.2565,
+     2005.2695,
+     1991.861,
+     1987.8628,
+     1974.6786
+    ],
+    "peak": [
+     128.0005,
+     124.438,
+     133.5318,
+     129.2193,
+     127.7974,
+     124.3443,
+     128.188
+    ]
+   },
+   "control": {
+    "wall": [
+     679.6782,
+     672.3593,
+     667.7095,
+     713.5557,
+     701.6266,
+     679.5843,
+     693.9485
+    ],
+    "cpu": [
+     674.45,
+     665.69,
+     661.178,
+     710.254,
+     698.664,
+     676.689,
+     691.087
+    ],
+    "instr": [
+     8502.6799,
+     8504.0858,
+     8488.6284,
+     8485.9702,
+     8495.564,
+     8501.3188,
+     8490.7408
+    ],
+    "cycles": [
+     2513.0798,
+     2493.0409,
+     2488.0797,
+     2518.308,
+     2511.0032,
+     2517.2735,
+     2502.6418
+    ],
+    "peak": [
+     128.1099,
+     128.2818,
+     124.3755,
+     128.4224,
+     127.4849,
+     134.6724,
+     127.5318
+    ]
+   }
+  },
+  "compile/zig_collections/release": {
+   "base": {
+    "wall": [
+     4131.4473,
+     4100.8338,
+     4044.8093,
+     4101.1063,
+     4202.9936,
+     4095.1738,
+     4208.3895
+    ],
+    "cpu": [
+     4128.243,
+     4097.034,
+     4040.603,
+     4098.862,
+     4199.651,
+     4092.005,
+     4206.329
+    ],
+    "instr": [
+     41881.141,
+     41896.0297,
+     41878.8813,
+     41891.4963,
+     41892.6299,
+     41899.4122,
+     41890.1535
+    ],
+    "cycles": [
+     15156.4357,
+     15045.6469,
+     14979.9628,
+     15120.0114,
+     15053.3464,
+     15143.055,
+     15154.9885
+    ],
+    "peak": [
+     201.8912,
+     188.7818,
+     190.9224,
+     201.2818,
+     188.6256,
+     195.3443,
+     197.688
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     3268.8089,
+     3266.6576,
+     3243.0006,
+     3254.0283,
+     3289.164,
+     3241.1061,
+     3374.6804
+    ],
+    "cpu": [
+     3263.139,
+     3264.557,
+     3237.163,
+     3250.132,
+     3285.061,
+     3237.792,
+     3372.262
+    ],
+    "instr": [
+     31606.3939,
+     31611.5237,
+     31615.7982,
+     31610.7197,
+     31639.1264,
+     31616.6212,
+     31612.3406
+    ],
+    "cycles": [
+     11968.3853,
+     11968.7111,
+     11899.9696,
+     11928.4213,
+     12027.9639,
+     11915.7601,
+     12087.8555
+    ],
+    "peak": [
+     192.688,
+     195.6568,
+     196.5631,
+     188.8443,
+     199.6881,
+     195.7037,
+     196.2505
+    ]
+   },
+   "control": {
+    "wall": [
+     4110.6015,
+     4105.275,
+     4083.028,
+     4064.2338,
+     4099.4486,
+     4087.3483,
+     4244.0913
+    ],
+    "cpu": [
+     4107.589,
+     4097.736,
+     4076.172,
+     4061.061,
+     4095.842,
+     4084.128,
+     4240.75
+    ],
+    "instr": [
+     41883.7221,
+     41895.7245,
+     41882.0272,
+     41889.0671,
+     41886.6643,
+     41883.2508,
+     41876.1112
+    ],
+    "cycles": [
+     15131.4488,
+     15007.4551,
+     15013.8542,
+     15057.872,
+     15121.2066,
+     15063.0538,
+     15291.1605
+    ],
+    "peak": [
+     192.2662,
+     198.4224,
+     193.0162,
+     197.5475,
+     193.9068,
+     190.3287,
+     197.8443
+    ]
+   }
+  },
+  "compile/zig_parser/debug": {
+   "base": {
+    "wall": [
+     791.7447,
+     741.404,
+     739.846,
+     770.4893,
+     741.8241,
+     738.7812,
+     787.7282
+    ],
+    "cpu": [
+     788.384,
+     737.277,
+     735.34,
+     767.425,
+     739.28,
+     735.996,
+     786.187
+    ],
+    "instr": [
+     9496.598,
+     9493.3292,
+     9488.6354,
+     9486.6527,
+     9492.6092,
+     9492.8774,
+     9490.6024
+    ],
+    "cycles": [
+     2826.0212,
+     2773.9675,
+     2770.791,
+     2784.9493,
+     2776.2085,
+     2774.5294,
+     2803.7263
+    ],
+    "peak": [
+     142.688,
+     138.0474,
+     141.2349,
+     141.563,
+     141.4068,
+     138.0474,
+     141.4693
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     598.0612,
+     646.2185,
+     614.7365,
+     617.531,
+     614.5479,
+     612.8448,
+     618.5728
+    ],
+    "cpu": [
+     595.623,
+     642.297,
+     608.064,
+     614.664,
+     611.406,
+     610.013,
+     615.849
+    ],
+    "instr": [
+     7206.5577,
+     7215.2402,
+     7205.0939,
+     7210.8042,
+     7205.2489,
+     7209.336,
+     7205.0921
+    ],
+    "cycles": [
+     2195.2407,
+     2264.608,
+     2192.9968,
+     2204.0287,
+     2195.6431,
+     2188.1321,
+     2209.4754
+    ],
+    "peak": [
+     141.8286,
+     141.813,
+     138.1568,
+     142.0318,
+     142.0474,
+     141.7661,
+     141.813
+    ]
+   },
+   "control": {
+    "wall": [
+     756.2494,
+     774.6532,
+     739.6634,
+     744.995,
+     862.8113,
+     738.1063,
+     789.8166
+    ],
+    "cpu": [
+     749.45,
+     771.35,
+     736.785,
+     743.213,
+     860.288,
+     735.197,
+     786.993
+    ],
+    "instr": [
+     9487.7753,
+     9490.7359,
+     9496.5911,
+     9487.1278,
+     9499.1183,
+     9490.8476,
+     9493.1819
+    ],
+    "cycles": [
+     2782.6246,
+     2779.3556,
+     2772.7659,
+     2784.3691,
+     2813.5285,
+     2769.3793,
+     2811.5388
+    ],
+    "peak": [
+     141.063,
+     141.9536,
+     137.8286,
+     141.063,
+     144.3911,
+     141.7818,
+     141.7505
+    ]
+   }
+  },
+  "compile/zig_parser/release": {
+   "base": {
+    "wall": [
+     4511.4884,
+     4470.8976,
+     4495.8978,
+     4494.5494,
+     4484.6338,
+     4675.585,
+     4640.2983
+    ],
+    "cpu": [
+     4508.672,
+     4466.996,
+     4491.974,
+     4490.364,
+     4480.38,
+     4671.518,
+     4636.061
+    ],
+    "instr": [
+     45268.8247,
+     45253.9484,
+     45270.8673,
+     45257.1913,
+     45269.3434,
+     45267.5767,
+     45250.8786
+    ],
+    "cycles": [
+     16600.2976,
+     16466.7936,
+     16576.289,
+     16581.8648,
+     16514.965,
+     16515.7042,
+     16723.0605
+    ],
+    "peak": [
+     223.0006,
+     222.3287,
+     214.235,
+     220.7662,
+     214.6881,
+     222.2974,
+     219.6724
+    ]
+   },
+   "zllvm": {
+    "wall": [
+     3556.3458,
+     3522.4275,
+     3562.1545,
+     3560.2582,
+     3529.573,
+     3548.1396,
+     3683.3281
+    ],
+    "cpu": [
+     3550.493,
+     3517.835,
+     3557.825,
+     3556.125,
+     3525.789,
+     3544.08,
+     3678.645
+    ],
+    "instr": [
+     34092.6693,
+     34102.8572,
+     34090.6663,
+     34098.2683,
+     34100.4942,
+     34102.4442,
+     34094.6082
+    ],
+    "cycles": [
+     13091.1088,
+     13020.9913,
+     13065.2352,
+     13079.2308,
+     13067.0582,
+     13028.8755,
+     13286.5798
+    ],
+    "peak": [
+     217.2818,
+     214.8756,
+     218.6725,
+     219.2818,
+     214.8912,
+     220.4693,
+     217.2975
+    ]
+   },
+   "control": {
+    "wall": [
+     4838.9769,
+     4471.5858,
+     4472.4446,
+     4473.9865,
+     4487.1334,
+     4464.8978,
+     4676.7612
+    ],
+    "cpu": [
+     4821.37,
+     4462.346,
+     4470.606,
+     4470.071,
+     4483.296,
+     4461.096,
+     4672.602
+    ],
+    "instr": [
+     45256.9236,
+     45260.0355,
+     45245.1542,
+     45272.2077,
+     45268.389,
+     45254.2976,
+     45250.0773
+    ],
+    "cycles": [
+     16993.5777,
+     16465.739,
+     16490.8632,
+     16489.2327,
+     16509.0007,
+     16460.5103,
+     16801.3533
+    ],
+    "peak": [
+     219.86,
+     218.1881,
+     216.86,
+     219.7506,
+     222.0162,
+     210.6725,
+     219.1256
+    ]
+   }
+  }
+ }
+}
