@@ -81,8 +81,79 @@ with one constant type gives the same: 1.3% more for the empty module over 40 si
 
 ## Cost
 
-- The executable grows from 49.6 to 53.6 MB.
+- The executable grows from 49.6 to 53.6 MB. See *Size of the executable*: the cause is code copied between files, and
+  leaving out the local symbols takes 9.7 MB off again for nothing in speed.
 - The one caller of `malloc` gives up the separation of callers, which hardens a program against use after free.
+
+## Size of the executable
+
+In bytes, `main` against this change. Almost all of the growth is machine code; the rest is the table of local symbols.
+
+| Section | `main` | D5 | Difference |
+|---|--:|--:|--:|
+| `__TEXT,__text` | 31,975,784 | 35,424,400 | **+3,448,616** |
+| `__LINKEDIT`, mostly symbol names | 9,571,288 | 10,126,472 | **+555,184** |
+| `__TEXT,__const` | 6,655,356 | 6,631,258 | -24,098 |
+| `__TEXT,__cstring` | 725,421 | 729,567 | +4,146 |
+| `__TEXT,__unwind_info` | 175,840 | 178,696 | +2,856 |
+| `__TEXT,__eh_frame` | 39,856 | 38,920 | -936 |
+| `__DATA_CONST,__const` | 390,856 | 390,592 | -264 |
+| file | 49,613,784 | 53,593,224 | **+3,979,440** |
+
+**Cause.** The same objects linked step by step, `__text` only:
+
+| Step | `__text` | Change |
+|---|--:|--:|
+| `main` | 31,975,784 | |
+| with the profile, without ThinLTO | 28,924,224 | -3,051,560 |
+| with ThinLTO, without imports between files | 29,396,388 | +472,164 |
+| with imports between files, as proposed | 35,424,400 | **+6,028,012** |
+
+The profile makes the code smaller, because functions that never ran are optimized for size. Then ThinLTO copies functions from
+other files into their hot callers, and that adds twice as much. The names of the copies make the symbol table longer.
+
+Source libraries, `__text`, by growth. A function counts for the library that defines it; one inlined on `main` and separate here
+is in the last row.
+
+| Library | `main` | D5 | Difference |
+|---|--:|--:|--:|
+| Analysis | 2,702,856 | 3,702,020 | +999,164 |
+| SelectionDAG | 2,523,016 | 3,037,872 | +514,856 |
+| AArch64CodeGen | 2,545,720 | 3,049,128 | +503,408 |
+| Core | 1,954,748 | 2,358,160 | +403,412 |
+| TransformUtils | 1,483,264 | 1,741,432 | +258,168 |
+| InstCombine | 1,112,648 | 1,348,048 | +235,400 |
+| GlobalISel | 872,704 | 1,093,964 | +221,260 |
+| AsmPrinter | 627,284 | 828,360 | +201,076 |
+| ScalarOpts | 2,123,588 | 2,304,688 | +181,100 |
+| functions that `main` has only inlined | 0 | 2,150,684 | +2,150,684 |
+
+Largest growth of single functions: `DAGCombiner::combine` 9,932 to 183,388 (+173,456), the constructor of the assembly parser
++93,300, `ScalarEvolution::getRangeRef` +77,168, `SelectionDAGBuilder::visit` +75,180, `Verifier::verifyFunctionAttrs` +74,976,
+`AArch64TargetLowering::PerformDAGCombine` +67,372, `SimplifyDemandedBits` +66,984, `SMECallAttrs` +66,460,
+`VectorCombine::run` +66,328, `eliminateDeadStores` +62,284 and `EarlyCSE::run` +62,032. They took in the functions they call.
+
+**What can be done.** Compile instructions against `main`, geometric mean of six programs, median of 3 runs. `-x` leaves out the
+local symbols (`-Wl,-x`). It changes no code. All 48 inputs tried give the same objects with `-x` and with the smaller imports
+of the second row.
+
+| Variant | File | Debug | Release |
+|---|--:|--:|--:|
+| `main` | 49,613,864 | 1.000 | 1.000 |
+| `main` with `-x` | 40,483,056 | same code | same code |
+| D5 as proposed | 53,593,224 | 0.802 | 0.780 |
+| D5 with `-x` | 43,933,608 | 0.800 | 0.780 |
+| and `-import-instr-limit=1 -import-hot-multiplier=300` | 41,903,320 | 0.806 | 0.786 |
+| and `-hot-callsite-threshold=1000` instead | 41,688,008 | 0.816 | 0.800 |
+| and `-hot-callsite-threshold=300` instead | 40,548,744 | 0.839 | 0.822 |
+| and `-import-instr-limit=1 -import-hot-multiplier=100` instead | 39,872,408 | 0.830 | 0.811 |
+| and no imports | 37,808,392 | 0.876 | 0.874 |
+
+- `-x` costs no speed. It costs the names of local functions in LLVM's crash traces and in profilers.
+- `-x` with fewer small imports gives back another 2.0 MB for 0.6 to 0.8% of the speed.
+- Smaller than that, each megabyte costs 2% or more.
+
+None of this is in the change: which of them to take is open.
 
 ## Rejected
 

@@ -6,7 +6,7 @@
 #                                      in build/<tag>-pgo-lto
 #
 # Everything else is as in build-llvm.sh, whose build is the reference and is not touched.
-# See docs/D4-pgo-report.md for how the profile is recorded.
+# See docs/D5-pgo-report.md for how the profile is recorded.
 set -eu
 . "$(dirname "$0")/env.sh"
 reference=$ZLLVM_BIN
