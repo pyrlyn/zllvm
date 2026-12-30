@@ -151,7 +151,7 @@ of the second row.
 
 - `-x` costs no speed. It costs the names of local functions in LLVM's crash traces and in profilers.
 - `-x` with fewer small imports gives back another 2.0 MB for 0.6 to 0.8% of the speed.
-- Smaller than that, each megabyte costs 2% or more.
+- Below that, each further megabyte costs about 1.5 to 3% of the speed.
 
 None of this is in the change: which of them to take is open.
 
