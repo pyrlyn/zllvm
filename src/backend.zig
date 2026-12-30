@@ -40,7 +40,7 @@ pub const Diagnostics = struct {
 };
 
 /// The steps of a compile, in order. Code generation and object writing are one step: LLVM runs them in one
-/// pass pipeline. `cleanup` copies the object and frees everything LLVM allocated.
+/// pass pipeline. `cleanup` copies the object and frees everything LLVM allocated, or neither (`emitObjectForExit`).
 pub const Stage = enum { parse, verify, target, optimize, emit, cleanup };
 
 pub const Options = struct {
@@ -238,27 +238,62 @@ fn orderConstructors(allocator: std.mem.Allocator, module: c.LLVMModuleRef, mach
     c.LLVMSetInitializer(global, c.LLVMConstArray2(element, values.ptr, count));
 }
 
+/// Reads the input of a compile. A large regular file is mapped, so that its pages are not copied and do not count as memory of
+/// the process, which is also what LLVM's tools do. The mapping lasts as long as the process.
+pub fn mapInput(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const limit = 256 * 1024 * 1024;
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    const stat = try file.stat(io);
+    // A pipe has no size, and for a small file a mapping costs more than the copy. LLVM draws the line here too.
+    if (stat.kind != .file or stat.size < 4 * std.heap.pageSize()) {
+        var reader = file.reader(io, &.{});
+        return reader.interface.allocRemaining(allocator, .limited(limit)) catch |err| switch (err) {
+            error.ReadFailed => reader.err orelse error.ReadFailed,
+            else => err,
+        };
+    }
+    if (stat.size >= limit) return error.StreamTooLong;
+    const map = try std.Io.File.MemoryMap.create(io, file, .{ .len = @intCast(stat.size), .protection = .{ .read = true } });
+    return map.memory;
+}
+
 /// Compiles textual IR or bitcode for arm64 macOS to a Mach-O object. Owns the returned bytes.
 /// No process spawning, fallback, or frontend.
 ///
 /// Safe to call from several threads: every call has its own LLVM context. A condition that LLVM treats as
 /// fatal, such as an instruction it cannot select, still ends the process.
 pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, options: Options) Error![]u8 {
+    return @constCast(try emit(allocator, ir, options, false)); // a copy that `allocator` made
+}
+
+/// `emitObject` for a process that ends as soon as it has written the object: LLVM's memory is never freed, and the
+/// result is LLVM's own buffer. Tearing a module down takes 1 to 2% of a compile, and the system does it at once.
+pub fn emitObjectForExit(allocator: std.mem.Allocator, ir: []const u8, options: Options) Error![]const u8 {
+    return emit(allocator, ir, options, true);
+}
+
+fn emit(allocator: std.mem.Allocator, ir: []const u8, options: Options, exiting: bool) Error![]const u8 {
     const mode = options.mode;
     var reporter: Reporter = .{ .diagnostics = options.diagnostics };
     options.enter(.parse);
     const ctx = c.LLVMContextCreate();
-    defer c.LLVMContextDispose(ctx);
+    defer if (!exiting) c.LLVMContextDispose(ctx);
     c.LLVMContextSetDiagnosticHandler(ctx, Reporter.handle, &reporter);
 
     // On one line with the source, so that line numbers in messages stay right. A layout that the module
-    // declares itself comes later and wins. Bitcode stores its alignments, so it needs no default.
-    const prefix = if (isBitcode(ir)) "" else "target datalayout = \"" ++ native_layout ++ "\" ";
-    const source = try allocator.allocSentinel(u8, prefix.len + ir.len, 0);
-    defer allocator.free(source);
-    @memcpy(source[0..prefix.len], prefix);
-    @memcpy(source[prefix.len..], ir);
-    const input = c.LLVMCreateMemoryBufferWithMemoryRange(source.ptr, source.len, "zllvm-input", 1);
+    // declares itself comes later and wins. Bitcode stores its alignments, so it needs no default, and it needs no
+    // terminator either.
+    const text: ?[:0]u8 = if (isBitcode(ir)) null else text: {
+        const prefix = "target datalayout = \"" ++ native_layout ++ "\" ";
+        const text = try allocator.allocSentinel(u8, prefix.len + ir.len, 0);
+        @memcpy(text[0..prefix.len], prefix);
+        @memcpy(text[prefix.len..], ir);
+        break :text text;
+    };
+    defer if (text) |t| allocator.free(t);
+    const source = text orelse ir;
+    const input = c.LLVMCreateMemoryBufferWithMemoryRange(source.ptr, source.len, "zllvm-input", @intFromBool(text != null));
     defer c.LLVMDisposeMemoryBuffer(input);
 
     var module: c.LLVMModuleRef = null;
@@ -268,7 +303,7 @@ pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, options: Options
         reporter.take(msg);
         return reporter.fail(error.InvalidIr);
     }
-    defer c.LLVMDisposeModule(module);
+    defer if (!exiting) c.LLVMDisposeModule(module);
     try reporter.check(error.InvalidIr);
     options.enter(.verify);
     if (!parserVerified(module, &reporter)) {
@@ -302,7 +337,7 @@ pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, options: Options
     };
     const machine = c.LLVMCreateTargetMachine(target, triple, "generic", "", level, c.LLVMRelocDefault, c.LLVMCodeModelDefault) orelse
         return error.TargetMachineFailed;
-    defer c.LLVMDisposeTargetMachine(machine);
+    defer if (!exiting) c.LLVMDisposeTargetMachine(machine);
 
     const layout = c.LLVMCreateTargetDataLayout(machine);
     defer c.LLVMDisposeTargetData(layout);
@@ -325,14 +360,15 @@ pub fn emitObject(allocator: std.mem.Allocator, ir: []const u8, options: Options
     msg = null;
     const emit_failed = c.LLVMTargetMachineEmitToMemoryBuffer(machine, module, c.LLVMObjectFile, &msg, &output) != 0;
     // LLVM returns a buffer in the failure case too.
-    defer if (output != null) c.LLVMDisposeMemoryBuffer(output);
+    defer if (output != null and !exiting) c.LLVMDisposeMemoryBuffer(output);
     if (emit_failed) {
         reporter.take(msg);
         return reporter.fail(error.ObjectEmissionFailed);
     }
     try reporter.check(error.ObjectEmissionFailed);
     options.enter(.cleanup);
-    return allocator.dupe(u8, c.LLVMGetBufferStart(output)[0..c.LLVMGetBufferSize(output)]);
+    const object = c.LLVMGetBufferStart(output)[0..c.LLVMGetBufferSize(output)];
+    return if (exiting) object else allocator.dupe(u8, object);
 }
 
 const sample = "define i32 @main() { ret i32 42 }";
@@ -360,6 +396,51 @@ test "debug and release produce Mach-O arm64 objects" {
         try std.testing.expect(obj.len >= 32);
         try std.testing.expectEqualSlices(u8, &.{ 0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1 }, obj[0..8]);
     }
+}
+
+test "a mapped input without a terminator, and an object that is never freed" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Whole pages, so that nothing readable has to follow the text, and enough of them to be mapped.
+    const page = try allocator.alloc(u8, 4 * std.heap.pageSize());
+    defer allocator.free(page);
+    @memset(page, '\n');
+    @memcpy(page[0..sample.len], sample);
+
+    const ctx = c.LLVMContextCreate();
+    defer c.LLVMContextDispose(ctx);
+    const buffer = c.LLVMCreateMemoryBufferWithMemoryRangeCopy(sample.ptr, sample.len, "sample");
+    defer c.LLVMDisposeMemoryBuffer(buffer);
+    var module: c.LLVMModuleRef = null;
+    try std.testing.expectEqual(0, c.LLVMParseIRInContext2(ctx, buffer, &module, null));
+    defer c.LLVMDisposeModule(module);
+    const writer = struct { // only this test writes bitcode
+        extern fn LLVMWriteBitcodeToMemoryBuffer(c.LLVMModuleRef) c.LLVMMemoryBufferRef;
+    };
+    const bitcode = writer.LLVMWriteBitcodeToMemoryBuffer(module);
+    defer c.LLVMDisposeMemoryBuffer(bitcode);
+
+    // The arena is for the inputs that are read.
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    for ([_][]const u8{ page, sample, c.LLVMGetBufferStart(bitcode)[0..c.LLVMGetBufferSize(bitcode)] }) |content| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "input", .data = content });
+        const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/input", .{tmp.sub_path});
+        defer allocator.free(path);
+        const mapped = try mapInput(io, arena.allocator(), path);
+        try std.testing.expectEqualSlices(u8, content, mapped);
+        for ([_]Mode{ .debug, .release }) |mode| {
+            const expected = try emitObject(allocator, content, .{ .mode = mode });
+            defer allocator.free(expected);
+            try std.testing.expectEqualSlices(u8, expected, try emitObjectForExit(allocator, mapped, .{ .mode = mode }));
+        }
+    }
+    try tmp.dir.writeFile(io, .{ .sub_path = "input", .data = "" });
+    const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/input", .{tmp.sub_path});
+    defer allocator.free(path);
+    try std.testing.expectEqual(0, (try mapInput(io, arena.allocator(), path)).len);
 }
 
 test "non-native target is not silently replaced" {
