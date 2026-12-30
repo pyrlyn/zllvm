@@ -8,8 +8,8 @@ tags: [zllvm, performance, debug, release, pgo, lto]
 
 After [[D4-input-and-exit-report]]. Method: [[measurement-protocol]].
 
-> **Not merged.** Two of the 30 cases need more memory than on `main`, confirmed by repeats (see *Cost*), and [[CLAUDE]]
-> leaves that decision to the owner.
+> **Not merged.** An empty debug module needs 1.5% more memory than on `main`, about 40 KB (see *Peak memory*), and
+> [[CLAUDE]] leaves that decision to the owner.
 
 ## Idea
 
@@ -28,7 +28,7 @@ same way and would gain as well. This is a better build of LLVM, not a better al
 - The profile comes from ten files of LLVM and one Zig program (`corpus/training`), in both modes. None of them is an input of a
   benchmark, although the four LLVM files of the `tu` suite share headers with them. Two recordings overlap by 99.96%.
 - `malloc` has one caller in the executable (`src/operator_new.zig`). macOS keeps the blocks of different callers apart.
-  Inlining multiplied the callers, and small programs needed up to 7% more memory for the same 2229 blocks.
+  Inlining multiplied the callers, and small programs needed 4 to 7% more memory for the same blocks.
 
 ## Numbers
 
@@ -53,20 +53,34 @@ Instructions fell in every case. Against stock LLVM 23.1.8:
 | 24 programs, release | 0.579 | 0.65 | 0.935 |
 
 The goals of 0.25 for debug and 0.50 for release are not reached. The 24 programs include three from Zig, which stand at 0.72 in
-debug and 0.71 in release; their release compiles still need 8 to 11% more memory than LLVM. The host was busy, so wall
+debug and 0.71 in release; their release compiles still need about 8 to 11% more memory than LLVM. The host was busy, so wall
 time is an indication.
 
-Raw data in `bench/results/`: `20261230T005059-d5-paired`, `20261230T005815-d5-tu`, `20261230T010149-d5-vs-llvm`. The repeats
-below were run by hand on the same executables' code and are not among them.
+Raw data in `bench/results/`: `20261230T005059-d5-paired`, `20261230T005815-d5-tu`, `20261230T010149-d5-vs-llvm`.
+
+## Peak memory
+
+Measured over 12 signatures of each side ([[measurement-protocol]]), against `main`:
+
+| Case | Difference, 95% interval |
+|---|--:|
+| empty module, debug | **+1.5%** (0.9 to 1.9%) |
+| empty module, release | -0.2%, noise |
+| `int_arith`, `threads`, `cxx`, debug | -2.1%, -2.4%, -1.7% |
+| `containers`, `zig_lang`, debug | -0.6%, -0.7%, noise |
+| `int_arith`, `threads`, `perm`, release | -4.0%, -5.9%, -3.2% |
+| `control_flow`, `memory`, release | -2.5%, -1.4% |
+| `zig_lang`, release | -0.5%, noise |
+
+The peak memory in the tables above has one signature a side and is only a rough check. It made `memory` in release look
+4% worse, which this measurement refutes. Raw data: `bench/results/20261230T114200-d5-peak`.
+
+The empty module pays for the one caller of `malloc`. Without that change it needs as much as on `main`, but eight of the
+eleven cases tried need 1 to 3% more, and with it they need 2 to 7% less than without. Calling `malloc_type_malloc`
+with one constant type gives the same: 1.3% more for the empty module over 40 signatures.
 
 ## Cost
 
-- An empty module in debug needs 2.3% more memory than on `main` (40 pairs, 95% interval 1.7 to 2.8%; about 64 KB). The memory
-  map shows 32 KB of page tables, because the program text is 8% larger, and one page of heap.
-- `memory` in release needs 3.6% more (40 pairs, 2.2 to 4.3%; about 0.4 MB). The cause is not known.
-- Three other cases looked worse in 7 pairs, and the repeats did not confirm it: `control_flow` release 1.1% (-0.3 to
-  2.5%), `threads` debug -0.5%, `zig_lang` debug 0.9% (-2.4 to 2.1%). `Verifier.cpp` in release, 0.7% (0.1 to 1.6%) in 5 pairs,
-  was not repeated.
 - The executable grows from 49.6 to 53.6 MB.
 - The one caller of `malloc` gives up the separation of callers, which hardens a program against use after free.
 

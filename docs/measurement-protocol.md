@@ -72,6 +72,20 @@ paired differences, with medians within 0.01 points.
 With few rounds the interval says little: at three rounds it is the smallest to the largest difference, which misses zero by
 chance in one of four cases. Repeat a doubtful case with more rounds before calling it an effect.
 
+### Peak memory needs several signatures
+
+macOS places heap blocks by the signature of the executable. The same code, signed under twelve names, differs by 2 to 14% in
+peak memory between the lowest and the highest. More rounds with one pair of files do not show this, and one control does not
+cover it: the interval gets narrow around the wrong number. So a difference in peak memory of less than about 10% from
+`mise run bench` is not a result yet. Confirm it with `tools/peak.py`, which signs each side twelve times and resamples
+signatures:
+
+```sh
+mise exec -- python3 tools/peak.py <earlier zllvm> <new zllvm> 6 <input.bc>:debug <input.bc>:release
+```
+
+Instructions do not have this problem. Reports written before 2026-12-30, D1 to D4, used one signature per side.
+
 ## Cold and warm
 
 - **Process-cold, page-cache-warm** is what the harness reports: every sample is a fresh process, outputs are deleted
