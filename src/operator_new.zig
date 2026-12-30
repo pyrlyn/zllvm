@@ -2,7 +2,7 @@
 //!
 //! LLVM makes most of its allocations here, nearly all of them small, and a `malloc` and `free` of macOS cost about 350
 //! instructions together. Blocks of up to `max_small` bytes come from runs of equal blocks and go back to a free list.
-//! Everything else uses plain `malloc` and `free`, not the operators of the system's libc++: those go through the typed
+//! Everything else uses `malloc` below and `free`, not the operators of the system's libc++: those go through the typed
 //! allocator, which needs more memory.
 //!
 //! Blocks cross between these operators and libc++, in both directions, because the executable exports nothing and libc++
@@ -18,6 +18,18 @@ const granule = 16; // the alignment that `operator new` has to give
 const class_count = max_small / granule;
 const run_size = 4096;
 const region_size = 16 << 30; // address space only; a page takes memory once it is used
+
+extern fn malloc_default_zone() *anyopaque;
+extern fn malloc_zone_malloc(zone: *anyopaque, size: usize) ?*anyopaque;
+
+/// Takes the place of `malloc` in the executable, for LLVM's direct calls as well.
+///
+/// The system's allocator keeps the blocks of different callers apart, and it tells callers by the return address. LLVM
+/// optimized at link time has far more places that call `malloc`, because its callers are inlined, and needed 7% more
+/// memory for the same blocks. Here they have one caller. A tail call would pass on the address of the real one.
+export fn malloc(size: usize) ?*anyopaque {
+    return @call(.never_tail, malloc_zone_malloc, .{ malloc_default_zone(), size });
+}
 
 const nothrow_t = opaque {};
 const Block = struct { next: ?*Block };
@@ -39,7 +51,7 @@ fn blockSize(class: usize) usize {
 
 fn allocate(size: usize) ?*anyopaque {
     const wanted = @max(size, 1); // C++ wants a distinct pointer for size 0
-    if (wanted > max_small) return std.c.malloc(wanted);
+    if (wanted > max_small) return @call(.never_tail, malloc, .{wanted});
     const class = (wanted - 1) / granule;
     const list = &free_lists[class];
     const block = list.* orelse return allocateFresh(class);
@@ -50,7 +62,7 @@ fn allocate(size: usize) ?*anyopaque {
 noinline fn allocateFresh(class: usize) ?*anyopaque {
     const run = &fresh[class];
     if (run.end - run.next < blockSize(class)) {
-        const start = newRun(class) orelse return std.c.malloc(blockSize(class));
+        const start = newRun(class) orelse return @call(.never_tail, malloc, .{blockSize(class)});
         run.* = .{ .next = start, .end = start + run_size };
     }
     defer run.next += blockSize(class);
