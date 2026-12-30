@@ -123,7 +123,9 @@ fn link(b: *std.Build, name: []const u8, root: []const u8, api: *std.Build.Modul
     // Libraries built for link-time optimization are compiled here, which takes a minute, so what did not change is kept.
     run.addArg("-Wl,-cache_path_lto,.zig-cache/lto");
     // The debug map names object files by absolute path, which would make the executable depend on its location.
-    if (api.optimize.? != .debug) run.addArg("-Wl,-S");
+    // The names of local functions are a fifth of the file. Without them, crash traces and profilers show addresses;
+    // a debug build keeps them.
+    if (api.optimize.? != .debug) run.addArg("-Wl,-S,-x");
     run.addFileArg(object.getEmittedBin());
     run.addFileArg(operators.getEmittedBin());
     for (libs) |lib| run.addFileArg(lib);

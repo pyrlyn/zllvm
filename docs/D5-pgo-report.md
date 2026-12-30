@@ -1,6 +1,6 @@
 ---
 title: "D5: LLVM optimized with a profile"
-status: proposed, needs the owner
+status: accepted by the owner
 tags: [zllvm, performance, debug, release, pgo, lto]
 ---
 
@@ -8,8 +8,9 @@ tags: [zllvm, performance, debug, release, pgo, lto]
 
 After [[D4-input-and-exit-report]]. Method: [[measurement-protocol]].
 
-> **Not merged.** An empty debug module needs 1.5% more memory than on `main`, about 40 KB (see *Peak memory*), and
-> [[CLAUDE]] leaves that decision to the owner.
+> **Accepted by the owner on 2026-12-30** with three known costs: an empty debug module needs 1.5% more memory, about 40 KB
+> (see *Peak memory*), crash traces and profilers do not show the names of local functions, and `malloc` has one caller
+> (see *Cost*). "`main`" in this report is `main` before this change.
 
 ## Idea
 
@@ -29,6 +30,7 @@ same way and would gain as well. This is a better build of LLVM, not a better al
   benchmark, although the four LLVM files of the `tu` suite share headers with them. Two recordings overlap by 99.96%.
 - `malloc` has one caller in the executable (`src/operator_new.zig`). macOS keeps the blocks of different callers apart.
   Inlining multiplied the callers, and small programs needed 4 to 7% more memory for the same blocks.
+- The executables are linked without the names of local functions (`-Wl,-x`), except in a debug build of ZLLVM.
 
 ## Numbers
 
@@ -81,13 +83,16 @@ with one constant type gives the same: 1.3% more for the empty module over 40 si
 
 ## Cost
 
-- The executable grows from 49.6 to 53.6 MB. See *Size of the executable*: the cause is code copied between files, and
-  leaving out the local symbols takes 9.7 MB off again for nothing in speed.
+- The names of local functions are missing in LLVM's crash traces and in profilers, which show addresses instead. To get them
+  back, remove `-x` in `build.zig`; the machine code stays the same.
+- The executable shrinks from 49.6 to 43.9 MB, but only because of the missing names. Its machine code grows by 3.4 MB, see
+  *Size of the executable*.
 - The one caller of `malloc` gives up the separation of callers, which hardens a program against use after free.
 
 ## Size of the executable
 
-In bytes, `main` against this change. Almost all of the growth is machine code; the rest is the table of local symbols.
+In bytes, `main` against this change while it still had the local symbols. Almost all of the growth is machine code; the rest is
+the table of local symbols. Without them the file has 43,933,608 bytes, with the same machine code.
 
 | Section | `main` | D5 | Difference |
 |---|--:|--:|--:|
@@ -107,7 +112,7 @@ In bytes, `main` against this change. Almost all of the growth is machine code; 
 | `main` | 31,975,784 | |
 | with the profile, without ThinLTO | 28,924,224 | -3,051,560 |
 | with ThinLTO, without imports between files | 29,396,388 | +472,164 |
-| with imports between files, as proposed | 35,424,400 | **+6,028,012** |
+| with imports between files, as adopted | 35,424,400 | **+6,028,012** |
 
 The profile makes the code smaller, because functions that never ran are optimized for size. Then ThinLTO copies functions from
 other files into their hot callers, and that adds twice as much. The names of the copies make the symbol table longer.
@@ -141,8 +146,8 @@ of the second row.
 |---|--:|--:|--:|
 | `main` | 49,613,864 | 1.000 | 1.000 |
 | `main` with `-x` | 40,483,056 | same code | same code |
-| D5 as proposed | 53,593,224 | 0.802 | 0.780 |
-| D5 with `-x` | 43,933,608 | 0.800 | 0.780 |
+| D5 with local symbols | 53,593,224 | 0.802 | 0.780 |
+| **D5 with `-x`, adopted** | 43,933,608 | 0.800 | 0.780 |
 | and `-import-instr-limit=1 -import-hot-multiplier=300` | 41,903,320 | 0.806 | 0.786 |
 | and `-hot-callsite-threshold=1000` instead | 41,688,008 | 0.816 | 0.800 |
 | and `-hot-callsite-threshold=300` instead | 40,548,744 | 0.839 | 0.822 |
@@ -153,7 +158,7 @@ of the second row.
 - `-x` with fewer small imports gives back another 2.0 MB for 0.6 to 0.8% of the speed.
 - Below that, each further megabyte costs about 1.5 to 3% of the speed.
 
-None of this is in the change: which of them to take is open.
+The owner chose `-x` alone. The variants with fewer imports are not in the change.
 
 ## Rejected
 
