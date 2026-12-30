@@ -9,6 +9,16 @@ tags: [zllvm, log, planning]
 Persistent state for the execution loop in [[CLAUDE]]. Newest entry first. Each entry says what is established,
 what to do next, and the exact commands to resume. Evidence lives in [[M0-baseline-report]] and `bench/results/`.
 
+## 2026-12-30 — D4: input and exit
+
+- [[D4-input-and-exit-report]]: large inputs are mapped, the object is not copied, and the command-line tool ends without
+  freeing LLVM's memory. Debug compiles take 1.7% fewer instructions and 5% less memory, 14% less on LLVM source files.
+- Check the empty module for every change to memory use. Two versions of this one were worse there and nowhere else.
+- Release code size, measured with stock tools: `-enable-machine-outliner=always` takes 11 to 13% off the `__text` of the Zig
+  objects, but the linked programs grow 3 to 5% and `zig_parser` runs 10% more instructions. `default<O2>` takes 4% off the
+  linked Zig programs, for up to 1.5% more instructions. Neither is a gain without a regression.
+- Next: LLVM's libraries built with a profile and link-time optimization (D5).
+
 ## 2026-12-30 — Input from the Zig compiler
 
 - ZLLVM refused every module of the Zig compiler, because Zig writes the triple `aarch64-apple-macosx27.0.0-unknown`. It
