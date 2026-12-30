@@ -133,6 +133,8 @@ with FastISel: `perm` +34%, `matmul` +28%, `sort` +16%, `sha256` +13%, `nbody` a
 also stop being identical to LLVM's `-O0`, which is the main correctness check. That is a trade-off for the owner to decide,
 so it is not in the change.
 
+The causes, and a rewrite that removes most of this, are in [[D6-fastisel-report]].
+
 ## Next
 
 - `Localizer`: quadratic on large basic blocks, 39% of a `blake3` file. An earlier experiment patched LLVM; ZLLVM links the

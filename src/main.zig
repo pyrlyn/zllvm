@@ -5,9 +5,9 @@ pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
     const io = init.io;
     const args = try init.minimal.args.toSlice(allocator);
-    if (args.len != 4) fatal("usage: zllvm <debug|release> <input.ll|input.bc> <output.o>", .{});
+    if (args.len != 4) fatal("usage: zllvm <debug|release|fast_debug> <input.ll|input.bc> <output.o>", .{});
     const mode = std.meta.stringToEnum(backend.Mode, args[1]) orelse
-        fatal("zllvm: error: unknown mode '{s}'; use debug or release", .{args[1]});
+        fatal("zllvm: error: unknown mode '{s}'; use debug, release or fast_debug", .{args[1]});
     const input = args[2];
     const output = args[3];
     const dir = std.Io.Dir.cwd();

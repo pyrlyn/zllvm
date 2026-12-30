@@ -1,7 +1,13 @@
 const std = @import("std");
 const c = @import("llvm_c");
+const addressing = @import("addressing.zig");
 
-pub const Mode = enum { debug, release };
+pub const Mode = enum {
+    debug,
+    release,
+    /// Debug code from LLVM's older and faster instruction selector. Not the code of `llc -O0`, which `debug` gives.
+    fast_debug,
+};
 pub const CompileError = error{
     InvalidIr,
     InvalidModule,
@@ -332,7 +338,7 @@ fn emit(allocator: std.mem.Allocator, ir: []const u8, options: Options, exiting:
         return reporter.fail(error.UnsupportedTarget);
     }
     const level: c.LLVMCodeGenOptLevel = switch (mode) {
-        .debug => c.LLVMCodeGenLevelNone,
+        .debug, .fast_debug => c.LLVMCodeGenLevelNone,
         .release => c.LLVMCodeGenLevelAggressive,
     };
     const machine = c.LLVMCreateTargetMachine(target, triple, "generic", "", level, c.LLVMRelocDefault, c.LLVMCodeModelDefault) orelse
@@ -354,6 +360,11 @@ fn emit(allocator: std.mem.Allocator, ir: []const u8, options: Options, exiting:
     options.enter(.optimize);
     if (mode == .release) try runPasses(module, machine, "default<O3>", &reporter);
     try orderConstructors(allocator, module, machine, &reporter);
+    if (mode == .fast_debug) {
+        addressing.expand(module, layout);
+        // Without GlobalISel, the choice at this level is FastISel.
+        c.LLVMSetTargetMachineGlobalISel(machine, 0);
+    }
 
     options.enter(.emit);
     var output: c.LLVMMemoryBufferRef = null;
@@ -390,7 +401,7 @@ test "invalid IR fails before target setup" {
 }
 
 test "debug and release produce Mach-O arm64 objects" {
-    for ([_]Mode{ .debug, .release }) |mode| {
+    for (std.enums.values(Mode)) |mode| {
         const obj = try emitObject(std.testing.allocator, sample, .{ .mode = mode });
         defer std.testing.allocator.free(obj);
         try std.testing.expect(obj.len >= 32);
@@ -431,7 +442,7 @@ test "a mapped input without a terminator, and an object that is never freed" {
         defer allocator.free(path);
         const mapped = try mapInput(io, arena.allocator(), path);
         try std.testing.expectEqualSlices(u8, content, mapped);
-        for ([_]Mode{ .debug, .release }) |mode| {
+        for (std.enums.values(Mode)) |mode| {
             const expected = try emitObject(allocator, content, .{ .mode = mode });
             defer allocator.free(expected);
             try std.testing.expectEqualSlices(u8, expected, try emitObjectForExit(allocator, mapped, .{ .mode = mode }));
@@ -485,7 +496,7 @@ fn expectExit(ir: []const u8, mode: Mode, expected: u8) !void {
 }
 
 test "both objects link and run on the native platform" {
-    for ([_]Mode{ .debug, .release }) |mode| try expectExit(sample, mode, 42);
+    for (std.enums.values(Mode)) |mode| try expectExit(sample, mode, 42);
 }
 
 test "an error diagnostic of the code generator fails the compile" {
@@ -495,7 +506,7 @@ test "an error diagnostic of the code generator fails the compile" {
         \\  ret void
         \\}
     ;
-    for ([_]Mode{ .debug, .release }) |mode| {
+    for (std.enums.values(Mode)) |mode| {
         var diagnostics: Diagnostics = .init(std.testing.allocator);
         defer diagnostics.deinit();
         try std.testing.expectError(error.ObjectEmissionFailed, emitObject(std.testing.allocator, ir, .{ .mode = mode, .diagnostics = &diagnostics }));
@@ -618,7 +629,7 @@ test "the declared triple sets the minimum OS version" {
 test "omitting the layout does not change the code" {
     // Without a layout the parser would give these accesses 4-byte alignment.
     const body = "define double @f(ptr %p) {\n %a = alloca i128\n store i128 1, ptr %a\n %v = load double, ptr %p\n ret double %v\n}";
-    for ([_]Mode{ .debug, .release }) |mode| {
+    for (std.enums.values(Mode)) |mode| {
         const with = try emitObject(std.testing.allocator, "target datalayout = \"" ++ native_layout ++ "\"\n" ++ body, .{ .mode = mode });
         defer std.testing.allocator.free(with);
         const without = try emitObject(std.testing.allocator, body, .{ .mode = mode });
@@ -647,6 +658,96 @@ test "concurrent compiles give the bytes of a single one" {
     try std.testing.expectEqual(4, ok.load(.monotonic));
 }
 
+test "fast_debug computes the addresses that debug does" {
+    // Every shape of a variable index: element sizes of 1, 4, 12, 28, 88 and 768 bytes, two and three indices in one
+    // address, fields before and after an index, a narrow negative index, and a base that is itself an element.
+    const program =
+        \\%S = type { i8, [5 x i32], { i16, i32 } }
+        \\@table = internal global [9 x [96 x i64]] zeroinitializer
+        \\define internal i64 @offset(ptr %base, ptr %p) noinline {
+        \\  %b = ptrtoint ptr %base to i64
+        \\  %a = ptrtoint ptr %p to i64
+        \\  %d = sub i64 %a, %b
+        \\  ret i64 %d
+        \\}
+        \\define internal i64 @check(i64 %i, i8 %n, i32 %w) noinline {
+        \\  %local = alloca [9 x %S], align 8
+        \\  %p1 = getelementptr i8, ptr %local, i64 %i
+        \\  %p2 = getelementptr [3 x i32], ptr %local, i64 %i, i64 2
+        \\  %p3 = getelementptr inbounds [9 x %S], ptr %local, i64 0, i64 %i, i32 1, i32 %w
+        \\  %p4 = getelementptr %S, ptr %p3, i8 %n, i32 2, i32 1
+        \\  %p5 = getelementptr [9 x [96 x i64]], ptr @table, i64 0, i64 %i, i32 %w
+        \\  %p6 = getelementptr [11 x i64], ptr %p5, i8 %n, i64 %i
+        \\  %p7 = getelementptr [2 x [3 x [7 x i32]]], ptr @table, i64 %i, i32 %w, i64 %i, i8 %n
+        \\  %o1 = call i64 @offset(ptr %local, ptr %p1)
+        \\  %o2 = call i64 @offset(ptr %local, ptr %p2)
+        \\  %o3 = call i64 @offset(ptr %local, ptr %p3)
+        \\  %o4 = call i64 @offset(ptr %local, ptr %p4)
+        \\  %o5 = call i64 @offset(ptr @table, ptr %p5)
+        \\  %o6 = call i64 @offset(ptr @table, ptr %p6)
+        \\  %o7 = call i64 @offset(ptr @table, ptr %p7)
+        \\  %e1 = icmp eq i64 %o1, 5
+        \\  %e2 = icmp eq i64 %o2, 68
+        \\  %e3 = icmp eq i64 %o3, 176
+        \\  %e4 = icmp eq i64 %o4, 140
+        \\  %e5 = icmp eq i64 %o5, 3864
+        \\  %e6 = icmp eq i64 %o6, 3728
+        \\  %e7 = icmp eq i64 %o7, 1224
+        \\  %a2 = and i1 %e1, %e2
+        \\  %a3 = and i1 %a2, %e3
+        \\  %a4 = and i1 %a3, %e4
+        \\  %a5 = and i1 %a4, %e5
+        \\  %a6 = and i1 %a5, %e6
+        \\  %a7 = and i1 %a6, %e7
+        \\  store i64 41, ptr %p5
+        \\  %v = load i64, ptr %p5
+        \\  %r = zext i1 %a7 to i64
+        \\  %s = add i64 %v, %r
+        \\  ret i64 %s
+        \\}
+        \\define i32 @main() {
+        \\  %r = call i64 @check(i64 5, i8 -2, i32 3)
+        \\  %t = trunc i64 %r to i32
+        \\  ret i32 %t
+        \\}
+    ;
+    for ([_]Mode{ .debug, .fast_debug }) |mode| try expectExit(program, mode, 42);
+}
+
+test "fast_debug keeps both parts of an address in a stack variable" {
+    // `llc -O0 -fast-isel` drops %x here and returns 10.
+    const program =
+        \\define internal i32 @at(i64 %x) noinline {
+        \\  %local = alloca [4 x i32]
+        \\  store [4 x i32] [i32 10, i32 11, i32 12, i32 13], ptr %local
+        \\  %base = ptrtoint ptr %local to i64
+        \\  %sum = add i64 %x, %base
+        \\  %p = inttoptr i64 %sum to ptr
+        \\  %v = load i32, ptr %p
+        \\  ret i32 %v
+        \\}
+        \\define i32 @main() {
+        \\  %r = call i32 @at(i64 8)
+        \\  ret i32 %r
+        \\}
+    ;
+    for ([_]Mode{ .debug, .fast_debug }) |mode| try expectExit(program, mode, 12);
+}
+
+test "fast_debug folds an index into the access" {
+    const ir =
+        \\define i32 @f(ptr %p, i64 %i) {
+        \\  %a = getelementptr i32, ptr %p, i64 %i
+        \\  %v = load i32, ptr %a
+        \\  ret i32 %v
+        \\}
+    ;
+    const obj = try emitObject(std.testing.allocator, ir, .{ .mode = .fast_debug });
+    defer std.testing.allocator.free(obj);
+    const code = std.mem.asBytes(&[_]u32{ 0xb8617800, 0xd65f03c0 }); // ldr w0, [x0, x1, lsl #2]; ret
+    try std.testing.expect(std.mem.indexOf(u8, obj, code) != null);
+}
+
 /// Each step of the program appends its digit to @s; the exit code shows the order.
 fn constructorProgram(comptime lists: []const u8) []const u8 {
     comptime var functions: []const u8 = "";
@@ -667,7 +768,7 @@ test "constructors run in priority order, then in the order of the module" {
     const program = comptime constructorProgram(
         \\@llvm.global_ctors = appending global [4 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @f2, ptr null }, { i32, ptr, ptr } { i32 65535, ptr @f3, ptr null }, { i32, ptr, ptr } { i32 101, ptr @f1, ptr null }, { i32, ptr, ptr } { i32 65535, ptr null, ptr null }]
     ) ++ "\ndefine i32 @main() {\n %v = load volatile i32, ptr @s\n ret i32 %v\n}";
-    for ([_]Mode{ .debug, .release }) |mode| try expectExit(program, mode, 1 * 25 + 2 * 5 + 3);
+    for (std.enums.values(Mode)) |mode| try expectExit(program, mode, 1 * 25 + 2 * 5 + 3);
 }
 
 test "destructors run after main, in reverse priority order" {
@@ -682,5 +783,5 @@ test "destructors run after main, in reverse priority order" {
         \\  ret void
         \\}
     ) ++ "\ndefine i32 @main() {\n ret i32 0\n}";
-    for ([_]Mode{ .debug, .release }) |mode| try expectExit(program, mode, 2 * 25 + 3 * 5 + 1);
+    for (std.enums.values(Mode)) |mode| try expectExit(program, mode, 2 * 25 + 3 * 5 + 1);
 }

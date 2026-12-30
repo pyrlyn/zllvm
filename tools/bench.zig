@@ -7,6 +7,8 @@
 //! --base ZLLVM     compare with this earlier zllvm binary, and with a control: the same binary, signed again.
 //!                  Without it the reference is LLVM itself: `llc -O0` for debug and `clang -cc1 -O3` for release,
 //!                  each one process that reads the same bitcode and writes the same bytes, without the verifier
+//! --fast-debug     compile the debug cases of this build with its `fast_debug` mode, and also run the debug programs.
+//!                  With this build as --base, that compares the two instruction selectors
 //! --suite LIST     of startup, compile, stages, link, run, tu (default: all but tu, whose files take seconds each)
 //! --case TEXT      only cases whose name contains TEXT
 //! --rounds N       measured rounds (default 10)
@@ -21,7 +23,7 @@ const Sample = measure.Sample;
 const Argv = [:null]const ?[*:0]const u8;
 const modes = std.enums.values(Mode);
 
-const Side = struct { name: []const u8, path: []const u8, kind: enum { llvm, zllvm } };
+const Side = struct { name: []const u8, path: []const u8, kind: enum { llvm, zllvm }, debug: []const u8 = "debug" };
 
 const Run = struct { commands: []const Argv, outputs: []const []const u8 = &.{}, samples: std.ArrayList(Sample) = .empty };
 
@@ -58,7 +60,7 @@ const Bench = struct {
 
     fn compile(b: *Bench, side: Side, mode: Mode, in: []const u8, out: []const u8) !Argv {
         return switch (side.kind) {
-            .zllvm => b.argv(&.{ side.path, @tagName(mode), in, out }),
+            .zllvm => b.argv(&.{ side.path, if (mode == .debug) side.debug else @tagName(mode), in, out }),
             .llvm => switch (mode) {
                 .debug => b.argv(&.{ try b.ctx.tool("llc"), "-O0", "-disable-verify", "-filetype=obj", in, "-o", out }),
                 // The clang driver always passes the debugger on macOS. Without it `-cc1` writes less debug info.
@@ -133,7 +135,7 @@ const Bench = struct {
         const outputs = try arena.alloc([]const u8, inputs.len);
         for (inputs, commands, outputs, 0..) |in, *command, *out, i| {
             out.* = try b.ctx.format("{s}/{s}.{t}.stages.{d}.o", .{ b.ctx.work, name, mode, i });
-            command.* = try b.argv(&.{ stages, @tagName(mode), in, out.* });
+            command.* = try b.argv(&.{ stages, if (mode == .debug) b.sides[current(b.sides)].debug else @tagName(mode), in, out.* });
         }
         const runs = try arena.alloc(?Run, b.sides.len);
         @memset(runs, null);
@@ -191,8 +193,8 @@ const Bench = struct {
         try b.stageCase(p.name, mode, stages, inputs);
         if (!linked) return;
         try b.add(.{ .name = try b.ctx.format("link/{s}", .{name}), .runs = link_runs });
-        // The speed of generated code is a goal of release only.
-        if (p.bench) |scale| if (mode == .release)
+        // The speed of debug code is LLVM's, except from `fast_debug`.
+        if (p.bench) |scale| if (mode == .release or !std.mem.eql(u8, b.sides[current(b.sides)].debug, "debug"))
             try b.add(.{ .name = try b.ctx.format("run/{s}", .{name}), .runs = program_runs, .expect = .{ .exit = p.exit, .stdout = try b.ctx.expected(p, scale) } });
     }
 };
@@ -287,6 +289,7 @@ pub fn main(init: std.process.Init) !void {
     const stages_path = corpus.takeOption(&args, "--stages") orelse corpus.fatal("missing --stages", .{});
     const stages = try std.Io.Dir.cwd().realPathFileAlloc(init.io, stages_path, arena);
     const ctx: Context = try .init(init, &args, "bench");
+    const debug = if (corpus.takeFlag(&args, "--fast-debug")) "fast_debug" else "debug";
     if (args.items.len != 0) corpus.fatal("unknown option {s}", .{args.items[0]});
 
     var sides: std.ArrayList(Side) = .empty;
@@ -296,11 +299,11 @@ pub fn main(init: std.process.Init) !void {
         _ = try ctx.exec(&.{ "/bin/cp", earlier, control });
         _ = try ctx.exec(&.{ "/usr/bin/codesign", "--force", "--sign", "-", "--identifier", "zllvm.control", control });
         try sides.append(arena, .{ .name = "base", .path = earlier, .kind = .zllvm });
-        try sides.append(arena, .{ .name = "zllvm", .path = ctx.zllvm, .kind = .zllvm });
+        try sides.append(arena, .{ .name = "zllvm", .path = ctx.zllvm, .kind = .zllvm, .debug = debug });
         try sides.append(arena, .{ .name = "control", .path = control, .kind = .zllvm });
     } else {
         try sides.append(arena, .{ .name = "llvm", .path = try ctx.tool("llc"), .kind = .llvm });
-        try sides.append(arena, .{ .name = "zllvm", .path = ctx.zllvm, .kind = .zllvm });
+        try sides.append(arena, .{ .name = "zllvm", .path = ctx.zllvm, .kind = .zllvm, .debug = debug });
     }
     var b: Bench = .{
         .ctx = ctx,
