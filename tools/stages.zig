@@ -26,8 +26,8 @@ pub fn main(init: std.process.Init) !void {
     if (args.len != 3) return error.Usage;
     const dir = std.Io.Dir.cwd();
     mark();
-    const ir = try dir.readFileAlloc(init.io, args[1], allocator, .limited(256 * 1024 * 1024));
-    const object = try backend.emitObject(allocator, ir, .{ .mode = std.meta.stringToEnum(backend.Mode, args[0]).?, .on_stage = onStage });
+    const ir = try backend.mapInput(init.io, allocator, args[1]);
+    const object = try backend.emitObjectForExit(allocator, ir, .{ .mode = std.meta.stringToEnum(backend.Mode, args[0]).?, .on_stage = onStage });
     mark();
     const file = try dir.createFile(init.io, args[2], .{ .exclusive = true });
     try file.writeStreamingAll(init.io, object);

@@ -11,11 +11,11 @@ pub fn main(init: std.process.Init) !void {
     const input = args[2];
     const output = args[3];
     const dir = std.Io.Dir.cwd();
-    const ir = dir.readFileAlloc(io, input, allocator, .limited(256 * 1024 * 1024)) catch |err|
+    const ir = backend.mapInput(io, allocator, input) catch |err|
         fatal("zllvm: error: cannot read '{s}': {t}", .{ input, err });
 
     var diagnostics: backend.Diagnostics = .init(allocator);
-    const result = backend.emitObject(allocator, ir, .{ .mode = mode, .diagnostics = &diagnostics });
+    const result = backend.emitObjectForExit(allocator, ir, .{ .mode = mode, .diagnostics = &diagnostics });
     for (diagnostics.list.items) |d| std.debug.print("zllvm: {t}: {s}\n", .{ d.severity, d.message });
     const object = result catch |err| fatal("zllvm: error: cannot compile '{s}': {t}", .{ input, err });
 
