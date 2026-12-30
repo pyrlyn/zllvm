@@ -14,7 +14,7 @@ Fourth item of the debug queue in [[zig-implementation-plan]], after [[D3-alloca
 | Before | `9eb66f1`, `main` |
 | After | `afd0609` |
 | Design | rotated paired rounds of before, after and a control (before, signed again) |
-| Result | debug: 1.7% fewer instructions and 5% less peak memory on 24 programs, 1.8% and 14% on four LLVM source files; release: 0.5% and 5%, 0.3% and 5%; no confirmed regression; objects identical |
+| Result | debug: 1.7% fewer instructions, and 8 to 12% less peak memory on programs with a large input; release: 0.5% fewer instructions, 2% less memory on `zig_lang`; no change for small programs; no confirmed regression; objects identical |
 
 ## Cause
 
@@ -34,7 +34,27 @@ module took 1 to 2% of a compile, for a process that ends at once.
 Two earlier versions were rejected because an empty module got worse. Mapping every input and opening it twice cost 0.9%
 more instructions and 1.7% more memory; leaving the module in memory for the exit handlers cost 1% more memory in release.
 
+## Peak memory, corrected
+
+The first version of this report claimed 5% less peak memory on average. That was measured with one signature of each
+executable, which is not enough on macOS ([[measurement-protocol]]). Over 12 signatures of each side, or 40 where marked:
+
+| Case | Difference, 95% interval |
+|---|--:|
+| `cxx`, debug | -11.5% (-12.7 to -10.4) |
+| `containers`, debug | -11.6% (-12.5 to -10.7) |
+| `zig_lang`, debug | -8.5% (-9.3 to -7.7) |
+| `zig_lang`, release | -2.4% (-3.1 to -1.7) |
+| empty module, debug and release | +0.1%, noise |
+| `int_arith`, `threads`, debug | 0.0% and -1.1%, noise |
+| `int_arith`, `control_flow`, `memory`, `perm`, release, 40 signatures | -0.6 to +0.2%, noise |
+| `threads`, release | +0.7%, noise |
+
+So large inputs gain and small programs stay the same. Raw data: `bench/results/20261230T113800-d4-peak`.
+
 ## Numbers
+
+The column for memory is the uncorrected measurement. The four LLVM source files were not measured again.
 
 Geometric mean of after / before, lower is better. In brackets: cases that improved / noise / worse.
 
