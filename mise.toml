@@ -20,6 +20,11 @@ run = "toolchain/platform.sh"
 description = "Fetch, verify and, unless it is already built, build the pinned LLVM"
 run = "toolchain/ensure-llvm.sh"
 
+[tasks.pgo]
+description = "Build the profile-optimized LLVM libraries that zllvm links when they are there (about 3500 compiles)"
+depends = ["llvm"]
+run = ["toolchain/build-pgo.sh generate", "toolchain/record-profile.sh", "toolchain/build-pgo.sh use"]
+
 [tasks.setup]
 description = "Prepare a fresh checkout"
 depends = ["platform", "llvm"]
