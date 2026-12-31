@@ -8,6 +8,34 @@ tags: [zllvm, compiler, roadmap, performance]
 
 See [[README]] for the mission and acceptance policy. [[CLAUDE]] defines the execution loop. The owner's Zig-first decision supersedes the earlier patch-only strategy; M0 data and upstream patch evidence are retained, but must not be reported as Zig performance. See [[zig-architecture]] and [[zig-implementation-plan]]; handoff: [[agent-implementation-prompt]].
 
+## Remaining work, 2026-12-31
+
+As of main `e48d14e` ZLLVM compiles LLVM IR and bitcode for arm64 macOS to the objects that LLVM 23.1.8 writes. Debug compiles take 0.648 of LLVM's instructions (goal 0.25) and release compiles 0.579 (goal 0.50) over 24 programs, see [[D5-pgo-report]]. Release programs have LLVM's own code, so their speed and size are at 1.00. There is no release. The tests run locally with `mise run ci`; GitHub builds only the website.
+
+This list is by priority. The milestones below keep the detail, and [[next-steps]] the log.
+
+**P1**
+
+- [ ] **Release programs faster and smaller than LLVM's.** Done when changes that name the cause they remove make programs of the corpus faster or smaller, with no confirmed regression, and at least one real application is measured too. Source: M3, queue R1 to R4 in [[zig-implementation-plan]].
+- [ ] **Compile-time goals.** Done when debug is at 0.25 and release at 0.50 of LLVM's instructions, with usable debug info and no more memory than LLVM for Zig programs. Code generation is 52 to 73% of a debug compile. Source: M2, [[D5-pgo-report]], [[D2-emit-report]], queues D3 to D6 and R5 in [[zig-implementation-plan]].
+
+**P2**
+
+- [ ] **An error for invalid IR with debug info.** LLVM's parser ends the process today. Done when the caller gets a diagnostic and can go on. Source: [[D2-emit-report]].
+- [ ] **Debugger tests.** Done when stepping, breakpoints, variables and unwinding are tested, and the pass is found that lets `-g` change `-O2` code in `control_flow.c`. Needs a machine that allows debuggers. Source: M2, [[compatibility-boundary]].
+- [ ] **Tests of the Zig standard library.** Done when they give the same results as with LLVM in Zig's four modes. Source: [[next-steps]], entry "Input from the Zig compiler".
+- [ ] **Real applications in the corpus.** Done when one is pinned with a note on its licence, and measured on a quiet machine. Source: M0, open inputs in [[next-steps]].
+- [ ] **A licence.** Done when a licence file is in the root. A decision of the owner. Source: open inputs in [[next-steps]].
+
+**P3**
+
+- [ ] **The Localizer patch.** Done when the LLVM that ZLLVM links has it, or the reason against is written down. Source: [[M2-localizer-report]], [[D2-emit-report]].
+- [ ] **Incremental builds, scaling, other targets.** Done when M4 and M5 meet their exit criteria, after the P1 goals.
+
+**In progress**
+
+- A `fast_debug` mode with FastISel: draft [#18](https://github.com/pyrlyn/zllvm/pull/18). It compiles with fewer instructions, but some programs run slower, so it waits for a decision of the owner.
+
 ## Z0 — Zig-first vertical slice (current)
 
 - [x] Pin Zig and exact LLVM C API libraries; use the existing arm64 LLVM build without a heavy rebuild.
